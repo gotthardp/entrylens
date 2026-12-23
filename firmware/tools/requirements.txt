@@ -1,0 +1,5 @@
+# Python packages of the firmware tools: pip install -r tools/requirements.txt
+# detools makes the update patches; its version must match the C decoder in cmake/external.cmake.
+detools==0.53.1
+# cryptography signs the release images (Ed25519, DESIGN.md Section 4.7.1).
+cryptography>=46
