@@ -43,6 +43,7 @@ internal class FakeTag(
     private object NoMailbox : Mailbox {
         override val stats = LinkStats()
         override fun control() = throw LinkLost("no mailbox")
+        override fun enable() = throw LinkLost("no mailbox")
         override fun write(message: ByteArray) = throw LinkLost("no mailbox")
         override fun read() = throw LinkLost("no mailbox")
     }

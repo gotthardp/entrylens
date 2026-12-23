@@ -133,8 +133,8 @@ class AppViewModelTest {
         mailbox,
     )
 
-    private fun code(site: String = "Museum") =
-        """{"entrylens": 1, "server": "$url", "site": "$site", "code": "Jx0vQk4"}"""
+    private fun code(site: String = "Museum", server: String = url) =
+        """{"entrylens": 1, "server": "$server", "site": "$site", "code": "Jx0vQk4"}"""
 
     @Test
     fun pairsByTheCodeAndLogsOut() {
@@ -147,6 +147,7 @@ class AppViewModelTest {
             assertEquals("Not an Entrylens code", vm.state.value.loginError!!.english())
 
             vm.scanned(code())
+            vm.confirmServer(true)
             runCurrent()
             assertEquals(Screen.MAIN, vm.state.value.screen)
             assertEquals("eva", vm.state.value.user)
@@ -160,6 +161,55 @@ class AppViewModelTest {
             assertEquals(site, vm.state.value.site) // still paired
             assertNull(store.cookie)
             assertTrue("POST $api/logout" in http.requests)
+        }
+    }
+
+    /** Anyone can make a code with the museum's name: another server is not contacted unasked. */
+    @Test
+    fun asksBeforeItConnectsToAnotherServer() {
+        serve()
+        val store = FakeStore(site)
+        app(store) { vm ->
+            val other = "https://other.test"
+            vm.scanned(code(server = other))
+            runCurrent()
+            assertEquals("other.test", vm.state.value.confirmCode!!.site.address)
+            assertEquals(emptyList<String>(), http.requests)
+
+            vm.confirmServer(false)
+            runCurrent()
+            assertNull(vm.state.value.confirmCode)
+            assertEquals(emptyList<String>(), http.requests)
+            assertEquals(site, store.site)
+
+            vm.scanned(code(server = other))
+            vm.confirmServer(true)
+            runCurrent()
+            assertEquals(listOf("POST $other/api/v1/login/code"), http.requests)
+
+            // The paired server needs no question
+            vm.scanned(code())
+            assertNull(vm.state.value.confirmCode)
+            runCurrent()
+            assertEquals(Screen.MAIN, vm.state.value.screen)
+        }
+    }
+
+    /** A login to another server between two requests: the second still sends the first's cookie. */
+    @Test
+    fun aServerNeverGetsTheCookieOfAnother() {
+        serve()
+        val store = FakeStore(site, "session=1")
+        app(store) { vm ->
+            http.during = {
+                if (it == "GET $api/rooms") store.logIn(Site("Other", "https://other.test"), "session=2")
+            }
+            http.requests.clear()
+            http.cookies.clear()
+            vm.onTag(sensorTag())
+            runCurrent()
+            assertEquals("session=2", store.cookie)
+            assertEquals("session=1", http.cookies[http.requests.indexOf("GET $api/doorways")])
         }
     }
 

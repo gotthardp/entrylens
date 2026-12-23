@@ -26,8 +26,16 @@ class St25dv(private val transceive: (ByteArray) -> ByteArray) {
     /** EH_CTRL_Dyn: [VCC_ON] tells whether the sensor has power, which the mailbox needs. */
     fun energyHarvestingControl(): Int = readDynConfig(REG_EH_CTRL_DYN)
 
-    private fun readDynConfig(register: Byte): Int =
-        request(byteArrayOf(FLAGS, CMD_READ_DYN_CONFIG, MFG_ST, register)).u8(0)
+    /** Sets [MB_EN], which needs no password; the register's other bits are read-only. */
+    fun enableMailbox() {
+        request(byteArrayOf(FLAGS, CMD_WRITE_DYN_CONFIG, MFG_ST, REG_MB_CTRL_DYN, MB_EN.toByte()))
+    }
+
+    private fun readDynConfig(register: Byte): Int {
+        val r = request(byteArrayOf(FLAGS, CMD_READ_DYN_CONFIG, MFG_ST, register))
+        if (r.isEmpty()) throw IOException("no register value") // not a genuine tag
+        return r.u8(0)
+    }
 
     /**
      * The NDEF message area of user memory (firmware DESIGN.md Section 2.3): the first 8 bytes, and
@@ -72,6 +80,7 @@ class St25dv(private val transceive: (ByteArray) -> ByteArray) {
         const val CMD_WRITE_MESSAGE: Byte = 0xAA.toByte()
         const val CMD_READ_MESSAGE: Byte = 0xAC.toByte()
         const val CMD_READ_DYN_CONFIG: Byte = 0xAD.toByte()
+        const val CMD_WRITE_DYN_CONFIG: Byte = 0xAE.toByte()
 
         const val REG_EH_CTRL_DYN: Byte = 0x02
         const val VCC_ON = 0x08

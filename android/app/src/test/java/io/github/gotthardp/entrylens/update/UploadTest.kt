@@ -114,10 +114,36 @@ class UploadTest {
 
     @Test
     fun aSensorThatIsNotReadyOrHangs() {
-        val off = FakeSensor().apply { enabled = false }
+        val off = FakeSensor().apply { enabled = false; phoneMayEnable = false }
         assertEquals("the sensor is not ready for updates", (upload().run(off, 249) as Outcome.Failed).reason.english())
         val hung = FakeSensor().apply { reading = false }
         assertEquals("the sensor does not answer", (upload().run(hung, 249) as Outcome.Failed).reason.english())
+    }
+
+    /** Another phone turned the mailbox off; the sensor itself enables it only when it starts. */
+    @Test
+    fun aMailboxThatStaysOffIsTurnedOn() {
+        val sensor = FakeSensor().apply { enabled = false }
+        assertEquals(Outcome.Accepted, upload().run(sensor, 249))
+        assertEquals(1, sensor.enables)
+        assertArrayEquals(patch, sensor.received)
+    }
+
+    /** The sensor has just started, and must not be disturbed while it writes the tag. */
+    @Test
+    fun aMailboxTheSensorEnablesItselfIsLeftToIt() {
+        val sensor = FakeSensor().apply { enabled = false }
+        var now = 0L
+        val starting = object : Mailbox by sensor {
+            override fun control(): Int {
+                now += 10_000_000
+                if (now >= 1_900_000_000) sensor.enabled = true
+                return sensor.control()
+            }
+        }
+        val u = Upload(patch, "1.1.0", "1.0.0", 42) { now }
+        assertEquals(Outcome.Accepted, u.run(starting, 249))
+        assertEquals(0, sensor.enables)
     }
 
     @Test

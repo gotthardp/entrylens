@@ -15,6 +15,8 @@ http://:8080 {
 	@downloads path /app/* /firmware/*
 	handle @downloads {
 		root * {$DOWNLOADS}
+		header Content-Disposition attachment
+		header X-Content-Type-Options nosniff
 		file_server
 	}
 	handle {

@@ -16,6 +16,10 @@ internal class FakeSensor(
 ) : Mailbox {
     override val stats = LinkStats()
     var enabled = true
+
+    /** Whether the tag lets the phone enable the mailbox. */
+    var phoneMayEnable = true
+    var enables = 0
     private var rfMessage: ByteArray? = null // from the phone, not read yet
     private var hostMessage: ByteArray? = null // the answer, not read yet
 
@@ -46,6 +50,13 @@ internal class FakeSensor(
         if (hostMessage != null) ctrl = ctrl or St25dv.HOST_PUT_MSG
         if (rfMessage != null) ctrl = ctrl or St25dv.RF_PUT_MSG
         return ctrl
+    }
+
+    override fun enable() {
+        operation()
+        enables++
+        if (!phoneMayEnable) throw St25dv.ErrorResponse(0x0F)
+        enabled = true
     }
 
     override fun write(message: ByteArray) {

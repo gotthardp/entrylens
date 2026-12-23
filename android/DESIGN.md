@@ -77,7 +77,8 @@ nothing set at build time: the server's address comes from the QR code (Section 
 
 - **At the first start**, with no server address yet: only the "Scan the code" button.
 - **Later**: the fields for the user's name and password, and "Scan the code" as the other way to
-  log in.
+  log in. Above them, the site's name and the server's address, as the name is only what the
+  scanned code said.
 
 Both have the hint "On a computer, open the Entrylens web page and choose 'Android app' at the
 bottom", and the app's version at the bottom of the screen ("Version 1.1.0").
@@ -128,11 +129,19 @@ The QR code holds a JSON text in UTF-8:
 The app scans the code itself, with the camera permission and the scanner screen of the bundled
 library ZXing Android Embedded, so the code does not pass through another app. It checks the format
 and the address before it contacts the server, then logs in with `POST /login/code`; the session is
-like one of a typed password. It stores the address and the name only after the login succeeds, so a
-failed scan leaves the phone as it was.
+like one of a typed password.
+
+Anyone can make a code with the museum's name and the address of a server that then asks for the
+password. So before the app contacts a server it is not paired with, it asks "Connect to this
+server?" with the address, "It must be the address of the web page that shows the code", and the
+buttons "Connect" and "Cancel". A code of the paired server needs no question.
+
+The app stores the address and the name only after the login succeeds, so a failed scan leaves the
+phone as it was.
 
 A code of another server moves the phone to that server: the old session's cookie, firmware index
-and files are deleted. The firmware files are kept in a folder per server, so another server's are
+and files are deleted. Each login keeps its own cookie, so a late request to the old server never
+carries the new one. The firmware files are kept in a folder per server, so another server's are
 never sent to a sensor. To change the server while logged in, log out and scan.
 
 | Problem | Message |
@@ -247,6 +256,10 @@ hints):
 - In debug builds also a hint with the counts: mailbox checks (MB_CTRL_Dyn reads), refused messages
   (mailbox full) and requests sent again after no response.
 - Cancel, back to the main screen; so does the Back button.
+
+The sensor enables the tag's mailbox when it starts, but any phone can turn it off, without a
+password. If it is still off after 2 s, the app turns it on, so the sensor needs no restart; it does
+not do so earlier, as a starting sensor keeps the mailbox off while it writes the tag.
 
 The screen stays on. After the last message the sensor checks the image and answers within about a
 second. The app then returns to the main screen, without reading the tag again, with the result in

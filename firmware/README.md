@@ -149,7 +149,8 @@ For each release:
    previous release and `index.json`, and deletes the previous release's files. It refuses a
    version with `-dirty` or a commit suffix, a development or test build, the development key, a
    version already released and a previous release signed with another key. `--development`
-   lifts the first three, for test releases.
+   lifts the first three, for test releases; but a build with an injected fault (`APP_INJECT`) is
+   signed only with the development key, as every sensor would install it.
 4. Copy the folder back, putting the files in place together:
 
    ```sh

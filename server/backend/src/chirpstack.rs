@@ -46,7 +46,8 @@ pub async fn chirpstack_event(
     Query(query): Query<EventQuery>,
     body: Bytes,
 ) -> ApiResult<StatusCode> {
-    let event = query.event.as_deref().unwrap_or("unknown");
+    // Escaped: anyone can send it, and a line break would forge a log line, e.g. for fail2ban.
+    let event = query.event.as_deref().unwrap_or("unknown").escape_debug();
     // Raw, for checking the decoding; bytes outside printable ASCII (e.g. Protobuf) escaped.
     tracing::debug!("ChirpStack {event} event: {}", body.escape_ascii());
     if !chirpstack.allow.is_empty() && !client.0.is_some_and(|ip| chirpstack.allow.contains(&ip)) {
@@ -152,12 +153,15 @@ async fn uplink(pool: &SqlitePool, events: &Events, body: &[u8]) -> ApiResult<()
                 tracing::warn!("{dev_eui}: version uplink \"{text}\" ignored");
                 return Ok(());
             };
+            // Logged with quotes: the text is the sensor's, and could pass for a failed login
             match reports::store_firmware(pool, &dev_eui, &version).await? {
                 Some(doorway) => {
                     events.changed();
-                    tracing::info!("{dev_eui} (doorway {doorway}): firmware {version}");
+                    tracing::info!("{dev_eui} (doorway {doorway}): firmware {version:?}");
                 }
-                None => tracing::info!("{dev_eui}: firmware {version}; no doorway has this DevEUI"),
+                None => {
+                    tracing::info!("{dev_eui}: firmware {version:?}; no doorway has this DevEUI")
+                }
             }
         }
         (0, _) => tracing::info!("{dev_eui}: uplink with MAC commands only"),

@@ -2,4 +2,15 @@
 # detools makes the update patches; its version must match the C decoder in cmake/external.cmake.
 detools==0.53.1
 # cryptography signs the release images (Ed25519, DESIGN.md Section 4.7.1).
-cryptography>=46
+cryptography==51.0.1
+
+# What these need, pinned too, as it all runs in the process that loads the release key. To update:
+# install the new versions, run the tests, and copy the versions from `pip freeze`.
+bitstruct==8.24.0
+cffi==2.1.1
+heatshrink2==0.15.0
+humanfriendly==10.1
+lz4==4.4.5
+pycparser==3.12
+pyelftools==0.33
+zstandard==0.26.0

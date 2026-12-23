@@ -158,5 +158,22 @@ class ViewTest(unittest.TestCase):
                 os.chdir(cwd)
 
 
+class MainTest(unittest.TestCase):
+    def test_the_key_is_neither_shown_nor_recorded(self):
+        key = "00112233445566778899AABBCCDDEEFF"
+        lines = ["SETUP appsetup-1 UID64 0080E115070443F5 TARGET 100", f"KEY {key} C1234",
+                 f"EY {key[2:]} C1234", "RESULT PASS"]
+        with tempfile.TemporaryDirectory() as tmp:
+            source, record = os.path.join(tmp, "source"), os.path.join(tmp, "record")
+            with open(source, "w", encoding="ascii") as f:
+                f.write("\n".join(lines) + "\n")
+            with redirect_stdout(io.StringIO()) as shown:
+                tracker_display.main([source, "--record", record])
+            with open(record, encoding="ascii") as f:
+                recorded = f.read().splitlines()
+        self.assertEqual((recorded[0], recorded[3], len(recorded)), (lines[0], lines[3], 4))
+        self.assertNotIn("8899AABB", "".join(recorded) + shown.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()

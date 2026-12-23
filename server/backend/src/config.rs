@@ -114,7 +114,8 @@ impl Alarm {
         }
         for address in self.recipients.iter().chain([from]) {
             if address.parse::<lettre::message::Mailbox>().is_err() {
-                return Err(format!("[alarm]: \"{address}\" is not an e-mail address"));
+                // Not quoted: a secret may have been put there by mistake
+                return error("from or one of the recipients is not an e-mail address");
             }
         }
         Ok(())
@@ -226,7 +227,7 @@ impl Config {
     }
 
     pub fn parse(text: &str) -> Result<Self, String> {
-        let config: Self = toml::from_str(text).map_err(|e| e.to_string())?;
+        let config: Self = toml::from_str(text).map_err(|e| describe(text, &e))?;
         let m = &config.monitoring;
         if m.no_passage_hours == 0 || m.no_report_hours == 0 {
             return Err("[monitoring]: the hours must be at least 1".to_owned());
@@ -256,9 +257,95 @@ impl Config {
     }
 }
 
+/// The error with its line number, but unlike its own text without the line and the wrong value:
+/// it goes to the log, and they may be the token or the password, also in a wrong place.
+fn describe(text: &str, error: &toml::de::Error) -> String {
+    let message = error.message();
+    let message = match message.rsplit_once(", expected ") {
+        Some((found, _)) if found.starts_with("unknown field") && is_key(found) => {
+            message.to_owned()
+        }
+        Some((_, expected)) => format!("wrong key or value, expected {expected}"),
+        None => message.to_owned(),
+    };
+    let Some(span) = error.span() else {
+        return message;
+    };
+    let line = text
+        .bytes()
+        .take(span.start)
+        .filter(|b| *b == b'\n')
+        .count();
+    let content = text.lines().nth(line).unwrap_or_default();
+    let message = if content.contains("token") || content.contains("password") {
+        "not valid (not quoted here, as it may hold a secret)".to_owned()
+    } else {
+        message
+    };
+    format!("line {}: {message}", line + 1)
+}
+
+/// Whether "unknown field `name`" names what looks like a key of ours, and not a secret.
+fn is_key(found: &str) -> bool {
+    found
+        .split('`')
+        .nth(1)
+        .is_some_and(|name| name.bytes().all(|b| b.is_ascii_lowercase() || b == b'_'))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn errors_name_the_line_but_never_a_secret() {
+        for line in [
+            "token = \"5ec2e7",          // no closing quote
+            "token = 5ec2e7",            // no quotes
+            "token = \"5ec2e7\" x",      // text after it
+            "token \"5ec2e7\"",          // no equals sign
+            "token = [\"5ec2e7\"]",      // not a text
+            "smtp_password = 5270727",   // a number
+            "smtp_pasword = \"5ec2e7\"", // misspelled
+        ] {
+            let section = if line.starts_with("token") {
+                "chirpstack"
+            } else {
+                "alarm"
+            };
+            let error = Config::parse(&format!("# A comment\n[{section}]\n{line}\n")).unwrap_err();
+            assert!(error.starts_with("line 3: "), "{line}: {error}");
+            assert!(
+                !error.contains("5ec2e7") && !error.contains("5270727"),
+                "{line}: {error}"
+            );
+        }
+        // A secret in a wrong place
+        for text in [
+            "chirpstack = \"5ec2e7\"",
+            "[chirpstack]\nallow = \"5ec2e7\"",
+            "[chirpstack]\nallow = [\"5ec2e7\"]",
+            "[alarm]\nsmtp_port = \"5ec2e7, expected x\"",
+            "[alarm]\nsmtp_tls = \"5ec2e7\"",
+            "[alarm]\nsmtp_user = 5270727",
+            "[chirpstack]\n5ec2e7 = \"x\"",
+            "[chirpstack]\n5ec2e7",
+            "[alarm]\nrecipients = [\"a@b.example\"]\nfrom = \"5ec2e7\"\nsmtp_server = \"x\"\nlink = \"x\"",
+        ] {
+            let error = Config::parse(text).unwrap_err();
+            assert!(
+                !error.contains("5ec2e7") && !error.contains("5270727"),
+                "{text}: {error}"
+            );
+        }
+        let error = Config::parse("[http]\nsession_idle_days = \"x\"").unwrap_err();
+        assert!(
+            error.starts_with("line 2: wrong key or value, expected"),
+            "{error}"
+        );
+        let error = Config::parse("[alarm]\nsmtp_pasword = \"x\"").unwrap_err();
+        assert!(error.contains("unknown field `smtp_pasword`"), "{error}");
+    }
 
     #[test]
     fn empty_file_gives_defaults() {

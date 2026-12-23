@@ -143,18 +143,25 @@ class Upload(
         }
     }
 
-    /** Waits for the mailbox to be enabled and empty: an answer left from a lost connection is read
-     *  and dropped, a message the sensor has not read yet is waited for. */
+    /**
+     * Waits for the mailbox to be enabled and empty: an answer left from a lost connection is read
+     * and dropped, a message the sensor has not read yet is waited for.
+     *
+     * The sensor enables the mailbox only once, when it starts, but any phone can turn it off. One
+     * that stays off is turned on here, not at once: the sensor keeps it off while it writes its
+     * version into the tag.
+     */
     private fun waitReady(mailbox: Mailbox) {
-        val until = nanoTime() + READY_WAIT_NS
+        val since = nanoTime()
         while (true) {
             val ctrl = mailbox.control()
+            val waited = nanoTime() - since
             when {
-                ctrl and St25dv.MB_EN == 0 -> {}
+                ctrl and St25dv.MB_EN == 0 -> if (waited > ENABLE_AFTER_NS) enable(mailbox)
                 ctrl and St25dv.HOST_PUT_MSG != 0 -> mailbox.read()
                 ctrl and St25dv.RF_PUT_MSG == 0 -> return
             }
-            if (nanoTime() > until) {
+            if (waited > READY_WAIT_NS) {
                 throw Timeout(
                     uiText(
                         if (ctrl and St25dv.MB_EN == 0) R.string.failed_not_ready
@@ -162,6 +169,14 @@ class Upload(
                     ),
                 )
             }
+        }
+    }
+
+    private fun enable(mailbox: Mailbox) {
+        try {
+            mailbox.enable()
+        } catch (e: St25dv.ErrorResponse) {
+            // Refused: the wait ends with "not ready"
         }
     }
 
@@ -211,6 +226,7 @@ class Upload(
 
     private companion object {
         const val READY_WAIT_NS = 3_000_000_000L
+        const val ENABLE_AFTER_NS = 2_000_000_000L
         const val MAX_REFUSALS = 20 // in a row, each after the mailbox was seen free
         const val FREE_WAIT_NS = 2_000_000_000L
         // A new transfer's Start erases about 1 s; the Result checks the image in about 1 s

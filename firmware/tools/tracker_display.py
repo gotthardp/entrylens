@@ -21,6 +21,7 @@ usbipd about 0.5 % of the lines are lost; on Windows with the probe detached fro
 import argparse
 import json
 import os
+import re
 import sys
 import time
 
@@ -349,6 +350,14 @@ def lines_from_file(path):
             yield text
 
 
+def without_key(text):
+    """text, but not a line that may hold the LoRaWAN key, which the setup firmware logs for the
+    production station (setup_board.py)."""
+    if re.search(r"KEY |[0-9A-F]{17}", text):
+        return "(a line with the LoRaWAN key: the board runs the setup firmware)"
+    return text
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("source", nargs="?", default=DEFAULT_PORT,
@@ -356,7 +365,7 @@ def main(argv=None):
     parser.add_argument("-s", "--snapshot", metavar="FILE", help="render a saved snapshot and exit")
     parser.add_argument("-w", "--watch", type=int, metavar="N",
                         help="save a snapshot whenever more than N tracks are active")
-    parser.add_argument("--record", metavar="FILE", help="also write every received line to FILE")
+    parser.add_argument("--record", metavar="FILE", help="also write every received line to FILE, but not a key")
     args = parser.parse_args(argv)
     enable_ansi()
 
@@ -371,7 +380,7 @@ def main(argv=None):
               else lines_from_port(args.source))
     record = open(args.record, "a", newline="") if args.record else None
     try:
-        for text in source:
+        for text in map(without_key, source):
             if record:
                 record.write(text.rstrip("\r\n") + "\n")
             screen = view.line(text)

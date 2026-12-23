@@ -12,6 +12,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -56,6 +57,7 @@ fun LoginScreen(
     s: UiState,
     onLogin: (String, String) -> Unit,
     onScan: (String) -> Unit,
+    onConfirmServer: (Boolean) -> Unit,
     onCameraDenied: () -> Unit,
     openAppSettings: () -> Unit,
 ) {
@@ -73,7 +75,11 @@ fun LoginScreen(
             Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
         ) {
-            Title(s.site)
+            Column {
+                Title(s.site)
+                // Where the password goes: the name is only what the scanned code said
+                if (!s.site?.name.isNullOrEmpty()) Hint(s.site.address)
+            }
             if (s.site != null) {
                 PasswordLogin(s.loginBusy, onLogin) { LoginError(s, openAppSettings) }
                 WideButton(stringResource(R.string.login_scan), scan, enabled = !s.loginBusy)
@@ -90,6 +96,24 @@ fun LoginScreen(
             Hint(stringResource(R.string.login_version, BuildConfig.VERSION_NAME))
         }
     }
+    if (s.confirmCode != null) ConfirmServer(s.confirmCode.site.address, onConfirmServer)
+}
+
+/** Asks before the first contact with a server; without the site's name, which the code can forge. */
+@Composable
+private fun ConfirmServer(address: String, onConfirm: (Boolean) -> Unit) {
+    AlertDialog(
+        onDismissRequest = { onConfirm(false) },
+        title = { Text(stringResource(R.string.server_question)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(address, style = valueStyle())
+                Hint(stringResource(R.string.server_question_hint))
+            }
+        },
+        confirmButton = { TextButton({ onConfirm(true) }) { Text(stringResource(R.string.server_connect)) } },
+        dismissButton = { TextButton({ onConfirm(false) }) { Text(stringResource(R.string.cancel)) } },
+    )
 }
 
 @Composable

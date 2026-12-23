@@ -67,9 +67,12 @@ class AppViewModel(
     private val _state = MutableStateFlow(UiState())
     val state: StateFlow<UiState> = _state.asStateFlow()
 
-    /** What talks to the paired server; a new one after each login. */
-    private inner class Pairing(val site: Site) {
-        val server = Server(site.url, http(site.url) { store.cookie })
+    /**
+     * What talks to the paired server; a new one after each login. It keeps its own [cookie], as a
+     * request still under way after a login to another server must not send that server's.
+     */
+    private inner class Pairing(val site: Site, cookie: String?) {
+        val server = Server(site.url, http(site.url) { cookie })
 
         /** For the downloads, which need no session. */
         val downloadHttp = http(site.url) { null }
@@ -111,7 +114,7 @@ class AppViewModel(
     private var tapJob: Job? = null
 
     init {
-        val paired = store.site?.let(::Pairing)
+        val paired = store.site?.let { Pairing(it, store.cookie) }
         pairing = paired
         _state.update { it.copy(site = paired?.site, index = paired?.downloads?.cached()) }
         updateDownloaded()
@@ -153,7 +156,10 @@ class AppViewModel(
         logIn(site) { it.login(name.trim(), password) }
     }
 
-    /** The scanned QR code: pairs the app with its server and logs in. */
+    /**
+     * The scanned QR code: pairs the app with its server and logs in. Anyone can make a code, so a
+     * server other than the paired one is contacted only after the user has confirmed its address.
+     */
     fun scanned(text: String) {
         val code = try {
             LoginCode.parse(text, allowHttp = BuildConfig.DEBUG)
@@ -161,8 +167,20 @@ class AppViewModel(
             _state.update { it.copy(loginError = e.text, cameraDenied = false) }
             return
         }
-        logIn(code.site) { it.loginWithCode(code.code) }
+        if (code.site.url != pairing?.site?.url) {
+            _state.update { it.copy(confirmCode = code, loginError = null, cameraDenied = false) }
+            return
+        }
+        logIn(code)
     }
+
+    fun confirmServer(connect: Boolean) {
+        val code = _state.value.confirmCode ?: return
+        _state.update { it.copy(confirmCode = null) }
+        if (connect) logIn(code)
+    }
+
+    private fun logIn(code: LoginCode) = logIn(code.site) { it.loginWithCode(code.code) }
 
     fun cameraDenied() {
         _state.update { it.copy(loginError = uiText(R.string.login_needs_camera), cameraDenied = true) }
@@ -195,7 +213,7 @@ class AppViewModel(
 
     /** Stores the server and the session, and drops the firmware of any other server. */
     private suspend fun pair(site: Site, session: Session, cookie: String) {
-        val new = Pairing(site)
+        val new = Pairing(site, cookie)
         val index = new.downloads.cached()
         withContext(Dispatchers.Main.immediate) {
             store.logIn(site, cookie)

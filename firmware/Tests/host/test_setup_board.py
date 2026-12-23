@@ -210,6 +210,31 @@ class TestStore(unittest.TestCase):
             self.assertEqual(len(keys.readlines()), 1)
 
 
+class TestRedact(unittest.TestCase):
+    KEY = "00112233445566778899AABBCCDDEEFF"
+
+    def test_complete_lines_are_unchanged(self):
+        for line in PASS_LOG + FAIL_LOG + WATCHDOG_LOG + ["# attempt 1 (flash)"]:
+            if not line.startswith("KEY "):
+                self.assertEqual(setup_board.redact(line), line)
+
+    def test_a_garbled_key_line_is_neither_shown_nor_stored(self):
+        key_line = checked("KEY " + self.KEY)
+        garbled = [key_line[n:] for n in range(1, 30)]
+        garbled += ["DEVEUI AC1F09" + key_line[8:], "STEP 9 PASS valid" + key_line,
+                    "STEP 9 PASS valid 6" + key_line[4:], "\ufffdEY " + self.KEY]
+        for line in garbled:
+            lines = PASS_LOG[:-2] + [line, "RESULT PASS"]
+            with redirect_stdout(io.StringIO()) as shown, tempfile.TemporaryDirectory() as tmp:
+                setup_board.show(line)
+                run = setup_board.parse_run(lines)
+                print(run["errors"])
+                with open(setup_board.store(tmp, lines, run), encoding="ascii") as log:
+                    text = log.read() + shown.getvalue()
+            for part in ("8899", "AABB", "CCDDEEFF"):
+                self.assertNotIn(part, text, line)
+
+
 class TestMain(unittest.TestCase):
     def run_main(self, log=None, error=None, extra_args=()):
         """Runs main() with capture_run returning log or raising error; returns the exit code."""

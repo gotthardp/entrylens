@@ -20,6 +20,9 @@
       signed with another key, and unless --development (e.g. for a bench test) a development or
       test build, a version that is not a release (DESIGN.md Section 4.3) and the development key.
 
+sign and release refuse a test build with an injected fault (APP_INJECT) with any key but the
+development key, also with --development.
+
 sign, patch, check with a key, keygen and release need `pip install -r tools/requirements.txt`.
 """
 import argparse
@@ -90,9 +93,18 @@ def load_public_key(path):
         return ed25519.Ed25519PublicKey.from_public_bytes(bytes.fromhex(f.read().strip()))
 
 
+def is_development_key(public_key):
+    return (os.path.exists(DEV_PUBLIC_KEY) and
+            public_bytes(public_key) == public_bytes(load_public_key(DEV_PUBLIC_KEY)))
+
+
 def sign_image(image, private_key):
-    """image with its header signed."""
-    parse_image(image)
+    """image with its header signed. An image with an injected fault only with the development key:
+    every sensor would install one signed with the release key, and some need SWD after it."""
+    _, binary = parse_image(image)
+    if FAULT_MARK in binary and not is_development_key(private_key.public_key()):
+        raise ValueError("the image is a test build with an injected fault: sign it only with the "
+                         "development key, or build with no APP_INJECT")
     signature = private_key.sign(image[:SIGNED_LEN])
     return image[:SIGNED_LEN] + signature + image[SIGNED_LEN + 64:]
 
@@ -131,7 +143,8 @@ def file_entry(name, data):
 
 
 # Strings only a development or test build of the operational firmware contains (App/app.c)
-DEVELOPMENT_MARKS = (b"(development build)", b"(test build")
+FAULT_MARK = b"(test build"  # with APP_INJECT
+DEVELOPMENT_MARKS = (b"(development build)", FAULT_MARK)
 
 
 def public_bytes(public_key):
@@ -151,8 +164,7 @@ def release(unsigned, directory, private_key, public_key, development=False):
         raise ValueError("the image checks updates with another key than the public key: build "
                          "it with -DFW_SIGNING_KEY=<the public key>")
     if not development:
-        if (os.path.exists(DEV_PUBLIC_KEY) and
-                public_bytes(public_key) == public_bytes(load_public_key(DEV_PUBLIC_KEY))):
+        if is_development_key(public_key):
             raise ValueError("the development key is for tests only: use the release key")
         if not re.fullmatch(r"[0-9A-Za-z.]+", version):
             raise ValueError(f"version {version} is not a release: commit a changed VERSION and "

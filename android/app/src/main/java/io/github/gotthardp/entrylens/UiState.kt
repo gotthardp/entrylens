@@ -2,6 +2,7 @@
 package io.github.gotthardp.entrylens
 
 import io.github.gotthardp.entrylens.net.Doorway
+import io.github.gotthardp.entrylens.net.LoginCode
 import io.github.gotthardp.entrylens.net.Site
 import io.github.gotthardp.entrylens.nfc.SensorTag
 import io.github.gotthardp.entrylens.update.AppUpdate
@@ -30,6 +31,8 @@ data class UiState(
     val loginError: UiText? = null,
     /** The scan failed for want of the camera permission: offer the settings. */
     val cameraDenied: Boolean = false,
+    /** The scanned code of a server the app is not paired with, waiting for "Connect?". */
+    val confirmCode: LoginCode? = null,
     val reading: Boolean = false,
     /** The tap failed: the phone moved away too soon. */
     val readError: UiText? = null,

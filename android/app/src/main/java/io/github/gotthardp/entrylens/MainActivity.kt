@@ -44,6 +44,7 @@ class MainActivity : ComponentActivity() {
                                 s,
                                 onLogin = viewModel::login,
                                 onScan = viewModel::scanned,
+                                onConfirmServer = viewModel::confirmServer,
                                 onCameraDenied = viewModel::cameraDenied,
                                 openAppSettings = {
                                     startActivity(

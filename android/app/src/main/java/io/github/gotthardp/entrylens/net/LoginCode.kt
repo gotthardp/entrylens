@@ -33,8 +33,11 @@ data class LoginCode(val site: Site, val code: String) {
         private const val FORMAT = 1
         private const val NAME_MAX = 100
 
-        /** Scheme, host (or an IPv6 address) and port, without a user name or a path. */
-        private val ORIGIN = Regex("(https?)://([A-Za-z0-9.-]+|\\[[0-9A-Fa-f:.]+])(:[0-9]{1,5})?")
+        /**
+         * Scheme, host (or an IPv6 address) and port, without a user name or a path. In lower
+         * case, as browsers give it: the user checks the address, and a capital I looks like an l.
+         */
+        private val ORIGIN = Regex("(https?)://([a-z0-9.-]+|\\[[0-9a-f:.]+])(:[0-9]{1,5})?")
 
         /** Parses a scanned text; throws [BadCode]. Plain HTTP only when [allowHttp]. */
         fun parse(text: String, allowHttp: Boolean): LoginCode {

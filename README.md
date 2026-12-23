@@ -50,9 +50,8 @@ The sensor uses a VL53L8CX time-of-flight sensor and a RAK3172 (STM32WLE5) LoRaW
 - **Compact enclosure**: an 85 x 40 mm cylinder with no protruding parts; taped to the head jamb
   at about 2.5 m.
 
-The design is described in [DESIGN.md](hardware/DESIGN.md), the parts in
-[components/](hardware/components/) (one file per part) and the bring-up tests of the first boards
-in [tests.md](hardware/tests.md).
+The design is described in [DESIGN.md](hardware/DESIGN.md) and the parts in
+[components/](hardware/components/) (one file per part).
 
 The electronics are designed in [EasyEDA Pro](https://pro.easyeda.com) with assistance from
 Claude Code (Anthropic), [pcba-design-skills](https://github.com/Keitark/pcba-design-skills), and

@@ -8,6 +8,7 @@ import random
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "tools"))
 import fw_image  # noqa: E402  pylint: disable=wrong-import-position
@@ -47,6 +48,13 @@ class ReleaseTest(unittest.TestCase):
 
     def release(self, image, key=None, development=False):
         return fw_image.release(image, self.dir, key or self.key, self.public, development)
+
+    def development_key(self):
+        """While in use, the test's key is the development key."""
+        dev = os.path.join(self.tmp.name, "dev.pub")
+        with open(dev, "w", encoding="ascii") as f:
+            f.write(fw_image.public_bytes(self.public).hex() + "\n")
+        return mock.patch.object(fw_image, "DEV_PUBLIC_KEY", dev)
 
     def index(self):
         with open(os.path.join(self.dir, "index.json"), encoding="utf-8") as f:
@@ -102,6 +110,17 @@ class ReleaseTest(unittest.TestCase):
         self.release(self.image("1.0.0-dirty", 1, b" (development build)"), development=True)
         self.assertEqual(self.index()["version"], "1.0.0-dirty")
 
+    def test_signs_injected_faults_only_with_the_development_key(self):
+        image = self.image("1.0.0-dirty", 1, b" (test build: inject NO_CONFIG)")
+        with self.assertRaisesRegex(ValueError, "injected fault"):
+            self.release(image, development=True)
+        with self.assertRaisesRegex(ValueError, "injected fault"):
+            fw_image.sign_image(image, self.key)
+        self.assertFalse(os.path.exists(self.dir))
+        with self.development_key():
+            self.release(image, development=True)
+        self.assertEqual(self.index()["version"], "1.0.0-dirty")
+
     def test_refuses_a_released_version(self):
         self.release(self.image("1.0.0", 1))
         with self.assertRaisesRegex(ValueError, "already released"):
@@ -129,16 +148,10 @@ class ReleaseTest(unittest.TestCase):
         self.assertFalse(os.path.exists(self.dir))
 
     def test_refuses_the_development_key(self):
-        dev = os.path.join(self.tmp.name, "dev.pub")
-        with open(dev, "w", encoding="ascii") as f:
-            f.write(fw_image.public_bytes(self.public).hex() + "\n")
-        saved, fw_image.DEV_PUBLIC_KEY = fw_image.DEV_PUBLIC_KEY, dev
-        try:
+        with self.development_key():
             with self.assertRaisesRegex(ValueError, "development key"):
                 self.release(self.image("1.0.0", 1))
             self.release(self.image("1.0.0", 1), development=True)
-        finally:
-            fw_image.DEV_PUBLIC_KEY = saved
 
     def test_refuses_a_changed_download(self):
         self.release(self.image("1.0.0", 1))

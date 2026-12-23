@@ -36,6 +36,7 @@ class LoginCodeTest {
             "", "https://example.org", "{}", "12", """{"entrylens":1}""", code(format = "\"1\""),
             code(server = "entrylens.example.org"), code(server = "ftp://example.org"),
             code(server = "https://example.org/path"), code(server = "https://user@example.org"),
+            code(server = "https://entryIens.example.org"), // a capital I for the l
         )) assertEquals(text, "Not an Entrylens code", error(text))
         assertEquals("Update the app to use this code", error(code(format = "2")))
     }

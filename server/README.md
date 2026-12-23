@@ -2,8 +2,8 @@
 
 The application server stores the passages counted by Entrylens sensors and provides a web interface
 with the occupancy of the rooms, entry statistics and the status of the sensors. See
-[DESIGN.md](DESIGN.md) for the system and [PLAN.md](../PLAN.md) for what is still to be done.
-Without sensors, the server can run with [demo data](#demo-data). Licensed under the
+[DESIGN.md](DESIGN.md) for the system. Without sensors, the server can run with
+[demo data](#demo-data). Licensed under the
 [Mozilla Public License 2.0](https://mozilla.org/MPL/2.0/).
 
 
@@ -34,6 +34,8 @@ entrylens.example.org {
     @downloads path /app/* /firmware/*
     handle @downloads {
         root * /srv/entrylens
+        header Content-Disposition attachment
+        header X-Content-Type-Options nosniff
         file_server
     }
     handle {
@@ -42,10 +44,16 @@ entrylens.example.org {
 }
 ```
 
+The two headers make browsers save every file there instead of opening it: a web page among them
+would otherwise run as a part of the web interface, with the login of whoever opens it.
+
 ```sh
-sudo mkdir -p /srv/entrylens/app /srv/entrylens/firmware
+sudo install -d -o <login> -m 755 /srv/entrylens /srv/entrylens/app /srv/entrylens/firmware
 sudo systemctl reload caddy
 ```
+
+`<login>` is the account that publishes the releases, the only one that may write there: signatures
+stop foreign releases, but not removed or older ones.
 
 Each release of the Android app goes into `/srv/entrylens/app/` (`android/README.md`), each
 firmware release into `/srv/entrylens/firmware/` (`firmware/README.md`); the downloads need no
@@ -151,17 +159,30 @@ journalctl -u entrylens             # logs
 
 - **Upgrade**: `sudo apt install ./entrylens_<version>_amd64.deb`; the service restarts and
   migrates the database.
-- **Back up** while running: `sudo sqlite3 /var/lib/entrylens/entrylens.db ".backup <file>"`. Do not
-  copy the database file while the server runs.
-- **Restore**: stop the service, copy the backup to `/var/lib/entrylens/entrylens.db` (owner
-  `entrylens`), start the service.
+- **Back up** while running, into a file only root can read, as it holds the password hashes too. Do
+  not copy the database file while the server runs.
+
+  ```sh
+  sudo sh -c 'umask 077; sqlite3 /var/lib/entrylens/entrylens.db ".backup <file>"'
+  ```
+- **Restore**, then repeat the later changes of users and passwords. The logins in the backup are
+  deleted, as some may have been ended since, e.g. a lost phone's.
+
+  ```sh
+  sudo systemctl stop entrylens
+  sudo rm -f /var/lib/entrylens/entrylens.db-wal /var/lib/entrylens/entrylens.db-shm
+  sudo install -o entrylens -g entrylens -m 640 <backup> /var/lib/entrylens/entrylens.db
+  sudo -u entrylens sqlite3 /var/lib/entrylens/entrylens.db \
+      "DELETE FROM sessions; DELETE FROM login_codes;"
+  sudo systemctl start entrylens
+  ```
 - **Failed logins** are throttled by the server and logged as warnings with the client's address,
   e.g. `login as "admin" from 203.0.113.9 failed`. To ban such addresses in the firewall with
   fail2ban, `/etc/fail2ban/filter.d/entrylens.conf`:
 
   ```ini
   [Definition]
-  failregex = login as ".*" from <HOST> (?:failed|refused: too many failed logins)$
+  failregex = entrylens::api: login as ".*" from <HOST> (?:failed|refused: too many failed logins)$
   journalmatch = _SYSTEMD_UNIT=entrylens.service
   ```
 

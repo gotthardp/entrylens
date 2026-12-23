@@ -43,6 +43,10 @@ KEYS_HEADER = ["dev_eui", "app_key", "dev_eui_source", "uid64", "time", "appsetu
 SETUP_RE = re.compile(r"SETUP (\S+) UID64 ([0-9A-F]{16}) TARGET (\d+)(?: TEST (\S+))?")
 DEVEUI_RE = re.compile(r"DEVEUI ([0-9A-F]{16}) (RAK|UID64)")
 KEY_RE = re.compile(r"KEY ([0-9A-F]{32})")
+# The other lines when complete: what is lost before the KEY line joins a step's to it, without the
+# step's end
+OTHER_LINE_RE = re.compile(r"STEP \d (PASS|FAIL) .*\[\d+ ms\]|STEP \d SKIP"
+                           r"|RESULT (PASS|FAIL [\d,]+|FAIL watchdog)|# attempt \d+ \(\w+\)")
 TR005_RE = re.compile(r"LW:D0:([0-9A-F]{16}):([0-9A-F]{16}):([0-9A-F]{8}):C([0-9A-F]{4})")
 
 
@@ -82,6 +86,16 @@ def check_line(line):
     return text if int(crc, 16) == crc16_modbus(text.encode("ascii", "replace")) else None
 
 
+def redact(line):
+    """The line as it may be shown and logged: if characters were lost on the UART and it may hold
+    a part of the key, without its hex digits."""
+    rest = line if check_tr005(line)[1] else TR005_RE.sub("", line)
+    if SETUP_RE.fullmatch(line) or DEVEUI_RE.fullmatch(check_line(line) or "") or \
+            (OTHER_LINE_RE.fullmatch(line) and not re.search(r"KEY|[0-9A-F]{9}", rest)):
+        return line
+    return re.sub(r"[0-9A-Fa-f]{4,}", "(hidden)", line)
+
+
 def last_run(lines):
     """Returns the lines of the last run: from the last SETUP line to the end."""
     starts = [i for i, line in enumerate(lines) if line.startswith("SETUP ")]
@@ -109,7 +123,7 @@ def parse_run(lines):
             number, rest = int(fields[1]) if fields[1].isdigit() else None, fields[2]
             result, _, details = rest.partition(" ")
             if number is None or result not in ("PASS", "FAIL", "SKIP"):
-                errors.append(f"malformed line: {line}")
+                errors.append(f"malformed line: {redact(line)}")
                 continue
             if number in run["steps"]:
                 errors.append(f"step {number} logged twice")
@@ -133,7 +147,7 @@ def parse_run(lines):
                 else:
                     run["failed"] = [int(n) for n in verdict[2].split(",") if n.isdigit()]
         elif line:
-            errors.append(f"unexpected line: {line}")
+            errors.append(f"unexpected line: {redact(line)}")
 
     if run["version"] is None:
         errors.append("SETUP line missing")
@@ -210,7 +224,8 @@ def reset_board():
 
 def show(line):
     """Prints a received line; the key goes only to the key database."""
-    print("KEY (stored in the key database)" if line.startswith("KEY ") else line, flush=True)
+    print("KEY (stored in the key database)" if line.startswith("KEY ") else redact(line),
+          flush=True)
 
 
 def capture(port, start_action):
@@ -280,9 +295,9 @@ def store(data_dir, lines, run):
     log_dir = os.path.join(data_dir, "logs", board_id(run))
     os.makedirs(log_dir, exist_ok=True)
     log_path = os.path.join(log_dir, f"{stamp}.log")
-    with open(log_path, "w", encoding="ascii") as log:
+    with open(log_path, "w", encoding="ascii", errors="replace") as log:
         log.write(f"# station run {stamp}\n")
-        log.writelines(line + "\n" for line in lines if not line.startswith("KEY "))
+        log.writelines(redact(line) + "\n" for line in lines if not line.startswith("KEY "))
 
     if run["key"]:
         keys_path = os.path.join(data_dir, "keys.csv")

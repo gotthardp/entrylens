@@ -11,6 +11,9 @@ interface Mailbox {
     /** MB_CTRL_Dyn, waiting while the sensor uses the tag's I2C side. */
     fun control(): Int
 
+    /** Turns the mailbox on; [St25dv.ErrorResponse] if the tag refuses. */
+    fun enable()
+
     /** Writes a message; [St25dv.ErrorResponse] if the mailbox still holds one. */
     fun write(message: ByteArray)
 
@@ -44,6 +47,8 @@ class TagLink(
         stats.checks++
         return notBusy { st.mailboxControl() }
     }
+
+    override fun enable() = notBusy { st.enableMailbox() }
 
     override fun write(message: ByteArray) = retrying { st.writeMessage(message) }
 

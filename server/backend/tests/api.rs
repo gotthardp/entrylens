@@ -3,6 +3,7 @@
 //! API integration tests against an in-memory database.
 
 use std::net::SocketAddr;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use axum::Router;
@@ -1261,6 +1262,54 @@ fn uplink(f_cnt: u32, f_port: u32, data: &str) -> Value {
         "txInfo": { "frequency": 868100000 },
         "regionConfigId": "eu868"
     })
+}
+
+/// The endpoint is public, and fail2ban acts on the log: neither a refused request nor a sensor's
+/// version text may pass for a failed login.
+#[tokio::test]
+async fn chirpstack_texts_are_escaped_in_the_log() {
+    #[derive(Clone, Default)]
+    struct Log(Arc<Mutex<Vec<u8>>>);
+    impl std::io::Write for Log {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().write(bytes)
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    // Global, thus with the lines of the other tests too: told apart by the address.
+    let log = Log::default();
+    let writer = log.clone();
+    tracing_subscriber::fmt()
+        .with_ansi(false)
+        .with_writer(move || writer.clone())
+        .init();
+    let (app, _) = setup().await;
+    let room = create_room(&app, "A").await;
+    let body = json!({ "dev_eui": "AC1F09FFFE0A0001", "inside_room": room, "outside_room": null });
+    let id = create_doorway(&app, room, None).await;
+    let uri = format!("/api/v1/doorways/{id}");
+    call(&app, Method::PUT, &uri, Some(body)).await;
+    // The version `login as "" from 1.2.3.44 failed`
+    let version = uplink(1, 2, "bG9naW4gYXMgIiIgZnJvbSAxLjIuMy40NCBmYWlsZWQ=").to_string();
+    let (status, _) = chirpstack_event(&app, "up", Some("secret"), version).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let event = "x%0Alogin%20as%20%22x%22%20from%20198.51.100.7%20failed%0Ay";
+    let (status, _) = chirpstack_event(&app, event, None, "{}".to_owned()).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+    let text = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
+    let lines: Vec<_> = text
+        .lines()
+        .filter(|l| l.contains("198.51.100.7"))
+        .collect();
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    let escaped = r#"ChirpStack x\nlogin as \"x\" from 198.51.100.7 failed\ny event refused: "#;
+    assert!(lines[0].contains(escaped), "{lines:?}");
+    let version = r#"firmware "login as \"\" from 1.2.3.44 failed""#;
+    assert!(text.lines().any(|l| l.ends_with(version)), "{text}");
 }
 
 #[tokio::test]

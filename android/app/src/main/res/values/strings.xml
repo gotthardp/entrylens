@@ -22,6 +22,9 @@
     <string name="login_wrong">Wrong name or password</string>
     <string name="login_code_used">This code was already used or has expired. Scan the new one.</string>
     <string name="login_session_ended">The session has ended: log in again</string>
+    <string name="server_question">Connect to this server?</string>
+    <string name="server_question_hint">It must be the address of the web page that shows the code</string>
+    <string name="server_connect">Connect</string>
     <string name="code_not_ours">Not an Entrylens code</string>
     <string name="code_needs_newer_app">Update the app to use this code</string>
     <string name="code_not_secure">The server\'s address is not secure (HTTPS)</string>
