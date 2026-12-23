@@ -1,7 +1,8 @@
 # Design
 
-This document covers design intent, architecture, and components of the Entrylens sensor. Exact
-passive values, pin assignments and net connectivity are in the netlist/BOM.
+This document covers design intent, architecture, and components of the Entrylens sensor; the
+firmware is described in `../firmware/DESIGN.md`. Exact passive values, pin assignments and net
+connectivity are in the netlist/BOM.
 
 ![Visualization](Entrylens.png)
 
@@ -23,12 +24,16 @@ The target reproduction cost is about USD 40 per unit, assuming a small batch of
 ## 2. Usage
 
 This section defines the deployment conditions, operating envelope and functional limitations of
-the device. Sections 3-5 describe how they are met.
+the device. Sections 3 and 4 describe how they are met.
 
 ### 2.1 Deployment
 
 The device is mounted centrally on the lower rear edge of the head jamb, opposite the door leaf,
 and secured with 15 mm wide double-sided adhesive tape.
+
+The device's body is thus in one of the two rooms, which counts as the doorway's inside room; the
+room on the other side is the outside room. Without a door leaf, either edge of the head jamb may
+be used.
 
 The aperture must not receive direct sunlight, as ambient infrared reduces the ranging accuracy.
 
@@ -42,9 +47,9 @@ fault current in the cable. The cable may be up to 20 m long and must have 0.33 
 copper conductors, which keeps the input above the 3.5 V minimum. Copper-clad aluminium must not
 be used.
 
-Wireless network credentials are configured from a mobile application and transferred over NFC-V
-(ISO/IEC 15693). The configuration is protected by a 64-bit password and remains accessible when
-the device is unpowered.
+A mobile application reads the device's LoRaWAN identity over NFC-V (ISO/IEC 15693), also when
+the device is unpowered, and writes firmware updates (firmware DESIGN.md Section 4.7). The LoRaWAN
+key is set in production, not over NFC.
 
 ### 2.2 Operation
 
@@ -65,14 +70,15 @@ U.FL connector unmated may damage its RF section.
 
 ### 2.3 Maintenance
 
-No routine physical maintenance is required. Firmware updates and diagnostics can be performed
-remotely where wireless connectivity is available.
+No routine physical maintenance is required. Firmware updates are written over NFC with the
+Android app (firmware DESIGN.md Section 4.7); the reports over LoRaWAN show faults remotely.
 
 ### 2.4 Service
 
 The debug/programming connector gives access to detailed device status and is used for
-troubleshooting, firmware updates and production programming. Debugging is done with the PCB
-outside the enclosure. The connector is not connected during normal operation.
+troubleshooting, production programming, and reflashing a device whose firmware can no longer
+receive updates over NFC. Debugging is done with the PCB outside the enclosure. The connector is
+not connected during normal operation.
 
 The debug connector must not be used to power the device; the debugger's target power output must
 be disabled.
@@ -228,8 +234,9 @@ At its 100 mA share the MIC5504 runs at TJ 78 - 82 C, against a 125 C limit.
 
 BOOT0 is not connected, and the design does not rely on RAK's undocumented internal pull-down.
 Instead, option bytes nSWBOOT0 = 0 and nBOOT0 = 1, set during production programming
-(Section 2.4), select boot from main flash. This disables the bootloader fallback; recovery uses
-SWD.
+(Section 2.4), select boot from main flash. This disables ST's system bootloader fallback; a
+device whose firmware does not run is recovered over NFC by the Entrylens bootloader (firmware
+DESIGN.md Section 3.2), and over SWD as a last resort.
 
 The STM32WLE5 independent watchdog (IWDG) reboots the device if the firmware becomes unresponsive.
 
@@ -254,7 +261,7 @@ Either an ST-LINK or a DAPLink debugger can be used. UART2 alongside SWD provide
 of Section 2.4.
 
 Pin 7 is the debugger's voltage reference only; the board is always powered from its power
-connector.
+connector. An unpowered debugger may hold NRST low and keep the MCU in reset.
 
 The connector signals are protected as follows:
 
@@ -265,8 +272,8 @@ The connector signals are protected as follows:
 
 ### 4.5 External flash (P25Q40SH)
 
-The flash stores the VL53L8CX firmware image and, during FOTA updates, the staged MCU application
-image.
+The flash stores the device's LoRaWAN identity and key, the VL53L8CX firmware image, and a
+received MCU application image until it is installed (firmware DESIGN.md Section 2.2).
 
 /WP and /HOLD are pulled high and not MCU-controlled, so hardware write protection is unavailable.
 
@@ -286,6 +293,10 @@ The ST25DV04KC requires Rbus x Cbus below 150 ns at 1 MHz. With the fitted pull-
 
 To fully reset the sensor, the MCU switches off both AVDD (through the TPS22919 load switch) and
 +1V8. Both rails are actively discharged, so the 10 ms off time of UM3109 applies.
+
++1V8 must not be on while AVDD is off. In that state the VL53L8CX holds SDA low, and the LSF0204
+passes the low level to the MCU side, so the whole I2C bus, including the ST25DV04KC, is blocked
+(observed at bring-up). Firmware therefore switches AVDD on before +1V8 and off after it.
 
 The footprint uses plain rectangular pads and deviates from ST's recommendation in two places.
 Pads B1 and B7 are 0.500 mm instead of 0.535 +/- 0.030 mm, 0.005 mm beyond tolerance, which is
@@ -330,8 +341,9 @@ recommends, and no washing (DS14161 12.6). The RAK3172 and ASPI-0530HI limit the
 250 degC.
 
 The VL53L8CXV0GC/1 ships with a protective liner over its window that survives reflow. It must be
-removed after soldering, before enclosure assembly; with no cover glass, a liner left in place
-blocks the sensor (DS14161 Section 14).
+removed after soldering, before enclosure assembly (DS14161 Section 14). A liner left in place
+makes all distances read far too short, e.g. 46 mm for a target at 80 mm (observed at bring-up);
+setup firmware step 9 rejects such a board.
 
 The JLCPCB order carries these statements in the PCBA remark:
 - "Use no-clean lead-free SAC305 solder paste. Do not wash the board."
@@ -339,48 +351,7 @@ The JLCPCB order carries these statements in the PCBA remark:
 - "Keep the protective liner on the VL53L8CX in place."
 
 
-## 5. Software
-
-Firmware is custom and bare-metal (no RUI3), built with STM32CubeIDE and programmed via SWD.
-
-### 5.1 Bootloader
-
-The bootloader checks whether a valid FOTA image is available in external flash. If so, it
-installs the image and then boots the sensing application; an incomplete or invalid image is not
-installed.
-
-There is no rollback: a device that crashes immediately on boot after an update requires manual
-maintenance.
-
-### 5.2 Sensing application
-
-The device operates as a LoRaWAN Class A device in the EU868 band. OTAA and ABP activation are
-both supported; the choice is set via NFC provisioning.
-
-Event counters are aggregated and uplinked within 5 minutes of a detection, subject to duty-cycle
-limits. This window bounds the reporting latency while leaving duty-cycle margin for FOTA
-downlinks. The device also sends an uplink after a period without detections, so that the network
-server can tell a quiet doorway from a silent device.
-
-The device keeps no synchronized wall-clock time, so events are associated with the network-server
-reception timestamp rather than a precise local detection timestamp.
-
-Counters are cumulative and volatile; no counter state is written to non-volatile memory. Any
-reset or supply interruption restarts them at zero. Each uplink carries the cumulative value; the
-network server recognises the discontinuity by the LoRaWAN uplink frame counter, which also
-restarts at zero, so there is no dedicated reboot indicator.
-
-Each uplink also carries the device's fault code (0 when there is no fault) and its input voltage,
-the +5V measured through the ADC divider.
-
-### 5.3 FOTA update
-
-Firmware chunks received via LoRaWAN downlinks are staged in the P25Q40SH. Once a digital
-signature has verified the image's authenticity and integrity, the bootloader is invoked to
-install it.
-
-
-## 6. Compliance
+## 5. Compliance
 
 Entrylens units are built by the party that uses them, for its own use, so they are never placed
 on the market (Commission Blue Guide on EU product rules, 2022/C 247/01, Section 2.3). Each unit
@@ -402,10 +373,13 @@ The applicable RED essential requirements are:
 - Article 3(1)(a): health and safety
 - Article 3(1)(b): electromagnetic compatibility
 - Article 3(2): effective and efficient use of radio spectrum
+- Article 3(3)(d): no harm to the network (Delegated Regulation (EU) 2022/30)
 
-The RED Article 3(3)(d)-(f) cybersecurity requirements (Delegated Regulation (EU) 2022/30) do not
-apply: the device operates on a LoRaWAN network with no internet connection and processes no
-personal data.
+Article 3(3)(d) applies, as the device's reports reach an internet server via the LoRaWAN gateway
+and network server. The device accepts only LoRaWAN MAC commands over the radio, each device has
+its own key, and only firmware signed by the developer is installed (firmware DESIGN.md Sections
+2.2, 4.3 and 4.7). Article 3(3)(e) and (f) do not apply: the device processes no personal data and
+transfers no money.
 
 Directive 2011/65/EU (RoHS) does not apply, because it restricts hazardous substances only in
 equipment placed on the market (RoHS Article 4(1)).
@@ -414,6 +388,7 @@ Conformity is intended to be demonstrated with these harmonised standards:
 - ETSI EN 300 220-2, applicable to the 863-870 MHz LoRa radio interface
 - ETSI EN 300 330, applicable to the 13.56 MHz NFC interface
 - ETSI EN 301 489-1 and EN 301 489-3, applicable to electromagnetic compatibility
+- EN 18031-1, applicable to the Article 3(3)(d) network protection
 
 EN IEC 62368-1 may be used as a supporting safety standard, subject to confirmation of its
 applicability to the final equipment configuration.
