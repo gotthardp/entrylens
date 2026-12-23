@@ -13,6 +13,8 @@ use serde::Serialize;
 use sqlx::{FromRow, SqlitePool};
 use utoipa::ToSchema;
 
+use crate::db::local_midnight;
+
 /// Longest interval with points within the days, in days (plus an hour for a DST change). Longer
 /// intervals have a point per day, from the `daily` table.
 pub const MAX_DAYS: i64 = 31;
@@ -71,8 +73,9 @@ pub struct RoomTimeline {
 type Row = (i64, i64, i64);
 /// A local midnight: Unix time and local day (Julian day number).
 type Midnight = (i64, i64);
-/// A row of the `daily` table: local midnight, highest occupancy, entries and last entry.
-type Day = (i64, i64, i64, Option<i64>);
+/// A row of the `daily` table: local midnight, highest occupancy, entries (`None` for the total)
+/// and last entry.
+type Day = (i64, i64, Option<i64>, Option<i64>);
 
 #[derive(FromRow)]
 struct SeriesJson {
@@ -90,18 +93,9 @@ struct SeriesJson {
 pub async fn timeline(pool: &SqlitePool, start: i64, end: i64, now: i64) -> sqlx::Result<Timeline> {
     // The local midnight before `start`; and the daily entries from the day before it to the day
     // after `end`, so that their line runs to the edges of the interval.
-    let (day_start, entries_start, entries_end): (i64, i64, i64) = sqlx::query_as(
-        "SELECT CAST(strftime('%s', ?1, 'unixepoch', 'localtime', 'start of day', 'utc')
-                     AS INTEGER),
-                CAST(strftime('%s', ?1, 'unixepoch', 'localtime', 'start of day', '-1 day', 'utc')
-                     AS INTEGER),
-                CAST(strftime('%s', ?2 - 1, 'unixepoch', 'localtime', 'start of day', '+2 days',
-                              'utc') AS INTEGER)",
-    )
-    .bind(start)
-    .bind(end)
-    .fetch_one(pool)
-    .await?;
+    let day_start = local_midnight(pool, start, 0).await?;
+    let entries_start = local_midnight(pool, start, -1).await?;
+    let entries_end = local_midnight(pool, end - 1, 2).await?;
     let rooms: Vec<(i64, String)> = sqlx::query_as("SELECT id, name FROM rooms ORDER BY name, id")
         .fetch_all(pool)
         .await?;
@@ -308,7 +302,6 @@ fn per_day(days: &[Day], midnights: &[Midnight], end: i64, now: i64) -> Vec<Poin
 /// entry.
 fn entries(days: &[Day]) -> Vec<Point> {
     days.iter()
-        .filter(|&&(_, _, entries, _)| entries > 0)
-        .filter_map(|&(_, _, entries, last)| Some((last?, Some(entries))))
+        .filter_map(|&(_, _, entries, last)| Some((last?, Some(entries.filter(|&e| e > 0)?))))
         .collect()
 }

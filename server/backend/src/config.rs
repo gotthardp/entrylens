@@ -2,7 +2,7 @@
 
 //! Server configuration, read from a TOML file.
 
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
 
 use serde::Deserialize;
@@ -19,11 +19,153 @@ pub struct Config {
     pub database: PathBuf,
     /// Name of the site, shown in the web interface.
     pub title: String,
-    /// When the configuration page highlights a doorway's sensor.
+    /// When a doorway's sensor is highlighted, and when it counts as failed.
     pub monitoring: Monitoring,
+    /// ChirpStack's HTTP integration, which sends the sensor reports.
+    pub chirpstack: Chirpstack,
+    /// The web interface's cookies, the reverse proxy and the login sessions.
+    pub http: Http,
+    /// The alarms and their e-mails.
+    pub alarm: Alarm,
 }
 
-/// Limits of the sensor status; a doorway beyond any of them is highlighted.
+/// How an e-mail goes to the SMTP server.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SmtpTls {
+    /// Plain text upgraded to TLS (port 587).
+    #[default]
+    Starttls,
+    /// TLS from the start (port 465).
+    Tls,
+    /// No encryption, only to a relay on the same host or network (port 25).
+    None,
+}
+
+/// The alarms (DESIGN.md "Alarms") and their e-mails.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Alarm {
+    /// Who gets the e-mails; none if empty.
+    pub recipients: Vec<String>,
+    /// Sender of the e-mails, e.g. `"Entrylens <entrylens@example.org>"`.
+    pub from: Option<String>,
+    /// Host name of the SMTP server.
+    pub smtp_server: Option<String>,
+    /// Its port; by default that of `smtp_tls`.
+    pub smtp_port: Option<u16>,
+    pub smtp_tls: SmtpTls,
+    /// Login at the SMTP server, if it needs one.
+    pub smtp_user: Option<String>,
+    pub smtp_password: Option<String>,
+    /// Address of the web interface, linked from the e-mails, e.g. `"https://entrylens.example.org/"`;
+    /// needed with recipients.
+    pub link: Option<String>,
+    /// Minutes for which every room's occupancy must stay at or below its threshold before the
+    /// occupancy alarm clears.
+    pub occupancy_clear_minutes: u32,
+    /// Minutes for which every sensor must report without a fault before the fault alarm clears.
+    pub fault_clear_minutes: u32,
+}
+
+impl Default for Alarm {
+    fn default() -> Self {
+        Self {
+            recipients: Vec::new(),
+            from: None,
+            smtp_server: None,
+            smtp_port: None,
+            smtp_tls: SmtpTls::default(),
+            smtp_user: None,
+            smtp_password: None,
+            link: None,
+            occupancy_clear_minutes: 60,
+            fault_clear_minutes: 60,
+        }
+    }
+}
+
+impl Alarm {
+    /// Checks the settings: with recipients, the sender, the SMTP server and the link are needed,
+    /// and every address must be valid.
+    fn check(&self) -> Result<(), String> {
+        let error = |text: &str| Err(format!("[alarm]: {text}"));
+        if self.occupancy_clear_minutes == 0 || self.fault_clear_minutes == 0 {
+            return error("the minutes must be at least 1");
+        }
+        if self.recipients.is_empty() {
+            return Ok(());
+        }
+        let Some(from) = &self.from else {
+            return error("from is needed with recipients");
+        };
+        if self
+            .smtp_server
+            .as_deref()
+            .is_none_or(|s| s.trim().is_empty())
+        {
+            return error("smtp_server is needed with recipients");
+        }
+        if self.link.as_deref().is_none_or(|l| l.trim().is_empty()) {
+            return error("link is needed with recipients");
+        }
+        if self.smtp_user.is_some() != self.smtp_password.is_some() {
+            return error("smtp_user and smtp_password go together");
+        }
+        for address in self.recipients.iter().chain([from]) {
+            if address.parse::<lettre::message::Mailbox>().is_err() {
+                return Err(format!("[alarm]: \"{address}\" is not an e-mail address"));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Shortest accepted ChirpStack token: 32 characters, e.g. 16 random bytes in hexadecimal.
+pub const MIN_TOKEN_LEN: usize = 32;
+
+/// ChirpStack's HTTP integration.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Chirpstack {
+    /// Secret that ChirpStack sends with each event (`Authorization: Bearer <token>`); without
+    /// one, every event is refused.
+    pub token: Option<String>,
+    /// The only addresses that may send events; empty for any.
+    pub allow: Vec<IpAddr>,
+}
+
+/// The web interface's cookies, the reverse proxy and the login sessions.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Http {
+    /// Whether the session cookie is sent over HTTPS only (and HSTS is sent); off only for plain
+    /// HTTP, in development.
+    pub secure_cookies: bool,
+    /// Address of the reverse proxy: only its `X-Forwarded-For` header gives the client's
+    /// address, for the login throttling, the log and the ChirpStack allow list. By default the
+    /// proxy on the same host.
+    pub trusted_proxy: Option<IpAddr>,
+    /// Days after which an unused login session ends.
+    pub session_idle_days: u32,
+    /// Days after which every login session ends.
+    pub session_max_days: u32,
+}
+
+impl Default for Http {
+    fn default() -> Self {
+        Self {
+            secure_cookies: true,
+            trusted_proxy: Some(IpAddr::from([127, 0, 0, 1])),
+            session_idle_days: 14,
+            session_max_days: 90,
+        }
+    }
+}
+
+/// Limits of the sensor status; a doorway beyond any of them is highlighted on the Configuration
+/// page. One without a report for `no_report_hours` also counts as failed, in the Monitoring
+/// warnings and the fault alarm.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Monitoring {
@@ -48,10 +190,14 @@ impl Default for Monitoring {
 impl Default for Config {
     fn default() -> Self {
         Self {
-            listen: SocketAddr::from(([0, 0, 0, 0], 8080)),
+            // Behind the reverse proxy, on the same host.
+            listen: SocketAddr::from(([127, 0, 0, 1], 8080)),
             database: PathBuf::from("/var/lib/entrylens/entrylens.db"),
             title: "Entrylens".to_owned(),
             monitoring: Monitoring::default(),
+            chirpstack: Chirpstack::default(),
+            http: Http::default(),
+            alarm: Alarm::default(),
         }
     }
 }
@@ -88,6 +234,24 @@ impl Config {
         if !(m.min_voltage.is_finite() && m.min_voltage > 0.0) {
             return Err("[monitoring]: min_voltage must be a positive number of volts".to_owned());
         }
+        if config
+            .chirpstack
+            .token
+            .as_ref()
+            .is_some_and(|t| t.trim().chars().count() < MIN_TOKEN_LEN)
+        {
+            return Err(format!(
+                "[chirpstack]: the token must have at least {MIN_TOKEN_LEN} characters"
+            ));
+        }
+        let h = &config.http;
+        if h.session_idle_days == 0 || h.session_max_days < h.session_idle_days {
+            return Err(
+                "[http]: session_idle_days must be at least 1, session_max_days at least as many"
+                    .to_owned(),
+            );
+        }
+        config.alarm.check()?;
         Ok(config)
     }
 }
@@ -127,6 +291,80 @@ mod tests {
         assert!(Config::parse("[monitoring]\nno_signal = 1").is_err());
         assert!(Config::parse("[monitoring]\nno_report_hours = 0").is_err());
         assert!(Config::parse("[monitoring]\nmin_voltage = -1.0").is_err());
+    }
+
+    #[test]
+    fn chirpstack_settings_are_read() {
+        assert_eq!(Config::parse("").unwrap().chirpstack.token, None);
+        let token = "0123456789abcdef0123456789abcdef";
+        let text = format!("[chirpstack]\ntoken = \"{token}\"\nallow = [\"10.0.0.5\", \"::1\"]");
+        let config = Config::parse(&text).unwrap();
+        assert_eq!(config.chirpstack.token.as_deref(), Some(token));
+        assert_eq!(config.chirpstack.allow.len(), 2);
+        // Too short, not an address, unknown key.
+        assert!(Config::parse("[chirpstack]\ntoken = \"secret\"").is_err());
+        assert!(Config::parse("[chirpstack]\nallow = [\"chirpstack\"]").is_err());
+        assert!(Config::parse("[chirpstack]\nurl = \"x\"").is_err());
+    }
+
+    #[test]
+    fn http_settings_are_read() {
+        let http = Config::parse("").unwrap().http;
+        assert!(http.secure_cookies);
+        assert_eq!(http.trusted_proxy, Some("127.0.0.1".parse().unwrap()));
+        assert_eq!((http.session_idle_days, http.session_max_days), (14, 90));
+        let text = "[http]\nsecure_cookies = false\ntrusted_proxy = \"::1\"";
+        let http = Config::parse(text).unwrap().http;
+        assert!(!http.secure_cookies);
+        assert_eq!(http.trusted_proxy, Some("::1".parse().unwrap()));
+        assert!(Config::parse("[http]\nsession_idle_days = 0").is_err());
+        assert!(Config::parse("[http]\nsession_idle_days = 30\nsession_max_days = 20").is_err());
+    }
+
+    #[test]
+    fn alarm_settings_are_read() {
+        let alarm = Config::parse("").unwrap().alarm;
+        assert!(alarm.recipients.is_empty());
+        assert_eq!(alarm.smtp_tls, SmtpTls::Starttls);
+        assert_eq!(
+            (alarm.occupancy_clear_minutes, alarm.fault_clear_minutes),
+            (60, 60)
+        );
+        let text = "[alarm]\nrecipients = [\"a@example.org\", \"B <b@example.org>\"]\n\
+                    from = \"Entrylens <entrylens@example.org>\"\nsmtp_server = \"smtp.example.org\"\n\
+                    link = \"https://entrylens.example.org/\"\n\
+                    smtp_tls = \"tls\"\nsmtp_user = \"u\"\nsmtp_password = \"p\"\n\
+                    fault_clear_minutes = 30";
+        let alarm = Config::parse(text).unwrap().alarm;
+        assert_eq!(alarm.recipients.len(), 2);
+        assert_eq!(alarm.smtp_tls, SmtpTls::Tls);
+        assert_eq!(alarm.fault_clear_minutes, 30);
+        // Recipients need a sender, a server and the link; addresses must be valid.
+        assert!(Config::parse("[alarm]\nrecipients = [\"a@example.org\"]").is_err());
+        let no_link = "[alarm]\nrecipients = [\"a@example.org\"]\nfrom = \"e@example.org\"\n\
+                       smtp_server = \"smtp\"";
+        assert!(Config::parse(no_link).is_err());
+        let server = "from = \"e@example.org\"\nsmtp_server = \"smtp\"\nlink = \"https://e/\"";
+        assert!(
+            Config::parse(&format!(
+                "[alarm]\nrecipients = [\"a@example.org\"]\n{server}"
+            ))
+            .is_ok()
+        );
+        assert!(
+            Config::parse(&format!(
+                "[alarm]\nrecipients = [\"not an address\"]\n{server}"
+            ))
+            .is_err()
+        );
+        assert!(
+            Config::parse(&format!(
+                "[alarm]\nrecipients = [\"a@example.org\"]\n{server}\nsmtp_user = \"u\""
+            ))
+            .is_err()
+        );
+        assert!(Config::parse("[alarm]\nsmtp_tls = \"ssl\"").is_err());
+        assert!(Config::parse("[alarm]\noccupancy_clear_minutes = 0").is_err());
     }
 
     #[test]

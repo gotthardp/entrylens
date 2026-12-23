@@ -8,11 +8,11 @@ import {
   PointElement,
   TimeScale,
   Tooltip,
-  type ChartData,
 } from "chart.js";
 import "chartjs-adapter-dayjs-4";
 import zoomPlugin from "chartjs-plugin-zoom";
 import { Line } from "react-chartjs-2";
+import type { TimeData } from "../occupancyChart";
 import {
   bounds,
   formatRange,
@@ -31,27 +31,8 @@ ChartJS.register(
   zoomPlugin,
 );
 
-export type Point = { x: number; y: number | null };
-
-/** Line colours of the rooms; no red, which marks faults. */
-const palette = [
-  "#1677ff",
-  "#fa8c16",
-  "#52c41a",
-  "#722ed1",
-  "#13c2c2",
-  "#eb2f96",
-  "#a0d911",
-  "#faad14",
-  "#2f54eb",
-];
-
-/** The colour of the i-th room (rooms sorted by name), the same in every chart. */
-export function roomColor(i: number) {
-  const color = palette[i % palette.length];
-  return { borderColor: color, backgroundColor: color };
-}
-export type TimeData = ChartData<"line", Point[]>;
+/** Whether the primary input is a touch screen: the chart is zoomed by a pinch there. */
+const touch = window.matchMedia("(pointer: coarse)").matches;
 
 /** A displayed interval, in milliseconds. */
 export interface View {
@@ -134,11 +115,16 @@ export default function TimeChart({
             }}
           />
           <Typography.Text type="secondary">
-            Scroll or drag to zoom, Shift+drag to pan
+            {touch
+              ? "Pinch to zoom"
+              : "Scroll or drag to zoom, Shift+drag to pan"}
           </Typography.Text>
         </Flex>
         {error && <Alert type="error" title={error.message} />}
-        <div style={{ position: "relative", height: 320 }}>
+        <div
+          className="time-chart"
+          style={{ position: "relative", height: 320 }}
+        >
           {data ? (
             <Line
               // A new interval is a new chart, without the previous zoom.

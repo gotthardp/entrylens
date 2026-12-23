@@ -1,3 +1,13 @@
 # Development configuration: ENTRYLENS_CONFIG=dev.toml cargo run
-listen = "127.0.0.1:8080"
+# Behind the reverse proxy of `make dev`, which listens on port 8080 (../dev.Caddyfile).
+listen = "127.0.0.1:8000"
 database = "entrylens.db"
+title = "Development"
+
+[chirpstack]
+# Set ChirpStack's HTTP integration to send "Authorization: Bearer <this token>".
+token = "development-token-not-for-production"
+
+[http]
+# `make dev` serves plain HTTP, also to the LAN: the cookie must work without HTTPS.
+secure_cookies = false

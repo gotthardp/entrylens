@@ -28,8 +28,8 @@ build: ## Build the debug binary
 release: ## Build the release binary
 	cargo build --release
 
-run: ## Run the server with CONFIG (default dev.toml)
-	ENTRYLENS_CONFIG=$(CONFIG) cargo run
+run: ## Run the server with CONFIG (default dev.toml), logging at the debug level
+	ENTRYLENS_CONFIG=$(CONFIG) RUST_LOG=$${RUST_LOG:-entrylens=debug,tower_http=debug} cargo run
 
 test: ## Run the tests (the frontend test needs ../frontend/dist)
 	cargo test
@@ -55,22 +55,25 @@ format: ## Reformat with rustfmt
 openapi: ## Regenerate openapi.json from the code
 	UPDATE_OPENAPI=1 cargo test --test api openapi
 
-# The server creates the tables (and records its migrations), so it runs briefly on a free port;
-# it may be stopped before it handles signals, so its exit status is ignored, and the tables are
-# checked instead.
-demo: build ## Create DATABASE (default entrylens.db) anew with the demo data (stop the server first)
+# The server creates the tables (and records its migrations), so it runs briefly on a free port,
+# until it has applied every migration; it may be stopped before it handles signals, so its exit
+# status is ignored, and the migrations are checked instead.
+MIGRATIONS := $(words $(wildcard migrations/*.sql))
+APPLIED := sqlite3 $(DATABASE) "SELECT COUNT(*) = $(MIGRATIONS) FROM _sqlx_migrations WHERE success" 2>/dev/null
+demo: build ## Create DATABASE (default entrylens.db) anew with the demo data and users (stop the server first)
 	rm -f $(DATABASE) $(DATABASE)-shm $(DATABASE)-wal
 	printf 'listen = "127.0.0.1:0"\ndatabase = "%s"\n' "$(DATABASE)" > target/demo.toml
 	ENTRYLENS_CONFIG=target/demo.toml target/debug/entrylens & pid=$$!; \
 	for i in $$(seq 100); do \
-	    sqlite3 $(DATABASE) "SELECT 1 FROM _sqlx_migrations" >/dev/null 2>&1 && break; \
+	    [ "$$($(APPLIED))" = 1 ] && break; \
 	    sleep 0.2; \
 	done; \
 	kill $$pid; wait $$pid 2>/dev/null || true
-	sqlite3 $(DATABASE) "SELECT 1 FROM _sqlx_migrations" >/dev/null
+	[ "$$($(APPLIED))" = 1 ]
 	sqlite3 $(DATABASE) < ../demo/layout.sql
 	sqlite3 $(DATABASE) < ../demo/passages.sql
 	sqlite3 $(DATABASE) < ../demo/check.sql
+	sqlite3 $(DATABASE) < dev-users.sql
 
 clean: ## Remove the build
 	cargo clean

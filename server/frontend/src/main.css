@@ -1,0 +1,14 @@
+/* SPDX-License-Identifier: MPL-2.0 */
+
+/* A swipe over the chart scrolls the page on a touch screen; a pinch still zooms. The zoom
+   plugin's Hammer.js would otherwise take every touch (its inline touch-action: none). */
+.time-chart canvas {
+  touch-action: pan-y !important;
+}
+
+/* A field that the browser fills in, such as the login's, stays white like the others. The
+   browsers' yellow or blue background cannot be overridden, so it is cut down to the letters,
+   which cover it. */
+input:autofill {
+  background-clip: text;
+}

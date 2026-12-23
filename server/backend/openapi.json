@@ -10,6 +10,93 @@
     "version": "0.1.0"
   },
   "paths": {
+    "/api/v1/app-code": {
+      "post": {
+        "tags": [
+          "session"
+        ],
+        "summary": "Makes a one-time code that logs the Android app in as the administrator, for the QR code.",
+        "operationId": "create_app_code",
+        "responses": {
+          "201": {
+            "description": "Code created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppCode"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/chirpstack": {
+      "post": {
+        "tags": [
+          "chirpstack"
+        ],
+        "summary": "An event of ChirpStack's HTTP integration, JSON-encoded, with the header `Authorization:\nBearer <token>`. The counter uplinks of known sensors are stored; other events, and uplinks of\nunknown devices or on other FPorts, are ignored. Every event is logged.",
+        "operationId": "chirpstack_event",
+        "parameters": [
+          {
+            "name": "event",
+            "in": "query",
+            "description": "`up`, `status`, `join`, `ack`, `txack`, `log`, `location` or `integration`; only `up` is\nused.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "The event, as ChirpStack encodes it in JSON",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Event received, stored or ignored"
+          },
+          "400": {
+            "description": "Not a JSON-encoded uplink or join event",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Without the token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "From an address not allowed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/doorways": {
       "get": {
         "tags": [
@@ -69,7 +156,7 @@
             }
           },
           "409": {
-            "description": "DevEUI of another doorway",
+            "description": "DevEUI of another doorway, or another doorway with the same rooms and note",
             "content": {
               "application/json": {
                 "schema": {
@@ -141,7 +228,7 @@
             }
           },
           "409": {
-            "description": "Rooms of a doorway with passages, or DevEUI of another doorway",
+            "description": "Rooms of a doorway with passages, DevEUI of another doorway, or another doorway with the same rooms and note",
             "content": {
               "application/json": {
                 "schema": {
@@ -192,6 +279,207 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/api/v1/doorways/{id}/passages": {
+      "get": {
+        "tags": [
+          "doorways"
+        ],
+        "operationId": "doorway_passages",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Doorway id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "description": "Only rows before this Unix time: that of the last row of the previous page; missing for\nthe latest rows.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of the doorway's passage intervals, newest first: the 100 latest before the given time; empty after the oldest",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Passage"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid time",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown doorway",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/events": {
+      "get": {
+        "tags": [
+          "events"
+        ],
+        "summary": "Server-Sent Events: `changed` (the message's data) whenever a sensor report is stored or the\nconfiguration is edited, after which the pages reload their data; a `code-used` event when an app\nlogin code was used, after which a page showing one gets a new one; and a `ping` event every 15\nseconds, by which a page notices a lost connection.",
+        "operationId": "events",
+        "responses": {
+          "200": {
+            "description": "An endless stream of `changed` messages, `code-used` events, and `ping` events every 15 seconds",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many streams open in this session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/login": {
+      "post": {
+        "tags": [
+          "session"
+        ],
+        "summary": "Starts a session, in a cookie. Failed logins are throttled per client address and per user\nname (see `auth::Throttle`), and logged with the address, e.g. for fail2ban.",
+        "operationId": "login",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Logged in; the session cookie is set",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionInfo"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Wrong name or password",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many failed logins; try again after `Retry-After` seconds",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/login/code": {
+      "post": {
+        "tags": [
+          "session"
+        ],
+        "summary": "Starts a session of the Android app, in a cookie, with a one-time code that an administrator's\npage showed. Refused codes are logged but not throttled: 256 random bits cannot be guessed.",
+        "operationId": "login_with_code",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CodeInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Logged in; the session cookie is set",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionInfo"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The code is unknown, used or expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/logout": {
+      "post": {
+        "tags": [
+          "session"
+        ],
+        "operationId": "logout",
+        "responses": {
+          "204": {
+            "description": "Logged out; the session cookie is removed"
           }
         }
       }
@@ -402,6 +690,92 @@
         }
       }
     },
+    "/api/v1/rooms/{id}/occupancy": {
+      "get": {
+        "tags": [
+          "rooms"
+        ],
+        "operationId": "room_occupancy",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Room id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "description": "Only rows before this Unix time: that of the last row of the previous page; missing for\nthe latest rows.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of the room's occupancy values, newest first: the 100 latest before the given time; empty after the oldest",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/OccupancyCount"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid time",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown room",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/session": {
+      "get": {
+        "tags": [
+          "session"
+        ],
+        "summary": "The logged-in user. A page that stays open, such as a wall screen, keeps its login: while it\nhas its live update stream open, its checks of the session (hourly) renew it, and its cookie.",
+        "operationId": "get_session",
+        "responses": {
+          "200": {
+            "description": "The logged-in user",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionInfo"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/timeline": {
       "get": {
         "tags": [
@@ -457,6 +831,37 @@
   },
   "components": {
     "schemas": {
+      "AppCode": {
+        "type": "object",
+        "description": "A one-time code that logs in the Android app.",
+        "required": [
+          "code",
+          "valid_seconds"
+        ],
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "valid_seconds": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How long the code is valid, in seconds."
+          }
+        }
+      },
+      "CodeInput": {
+        "type": "object",
+        "description": "A login of the Android app.",
+        "required": [
+          "code"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "The one-time code from the QR code."
+          }
+        }
+      },
       "Doorway": {
         "type": "object",
         "required": [
@@ -466,6 +871,13 @@
           "fault"
         ],
         "properties": {
+          "dev_addr": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The session of the last report, all `null` before the first report or after a change of\nthe DevEUI: the sensor's network address (8 hexadecimal digits in upper case), its frame\ncounter, and its cumulative counters of passages into and out of the inside room."
+          },
           "dev_eui": {
             "type": [
               "string",
@@ -473,10 +885,24 @@
             ],
             "description": "DevEUI of the sensor, 16 hexadecimal digits in upper case; `null` for none."
           },
+          "f_cnt": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
           "fault": {
             "type": "integer",
             "format": "int64",
             "description": "Fault code the sensor last reported; 0 = no fault."
+          },
+          "firmware": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Firmware version the sensor reported after it last joined; `null` before."
           },
           "has_passages": {
             "type": "boolean",
@@ -484,6 +910,13 @@
           },
           "id": {
             "type": "integer",
+            "format": "int64"
+          },
+          "inbound_total": {
+            "type": [
+              "integer",
+              "null"
+            ],
             "format": "int64"
           },
           "inside_room": {
@@ -505,6 +938,20 @@
             ],
             "format": "int64",
             "description": "When the sensor last reported (Unix time); `null` before its first report."
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Tells apart doorways connecting the same rooms, e.g. \"north door\"; `null` for none."
+          },
+          "outbound_total": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
           },
           "outside_room": {
             "type": [
@@ -540,6 +987,13 @@
           "inside_room": {
             "type": "integer",
             "format": "int64"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Tells apart doorways connecting the same rooms, e.g. \"north door\": leading and trailing\nspaces are removed, at most 50 characters; `null`, missing or empty for none."
           },
           "outside_room": {
             "type": [
@@ -593,12 +1047,28 @@
           }
         }
       },
+      "LoginInput": {
+        "type": "object",
+        "description": "A login.",
+        "required": [
+          "name",
+          "password"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "password": {
+            "type": "string"
+          }
+        }
+      },
       "Occupancy": {
         "type": "object",
         "required": [
           "total",
           "rooms",
-          "sensor_faults",
+          "failed_sensors",
           "crowded_rooms"
         ],
         "properties": {
@@ -607,6 +1077,11 @@
             "format": "int64",
             "description": "Number of rooms whose occupancy exceeds their threshold."
           },
+          "failed_sensors": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Number of doorways whose sensor failed: it last reported a fault, or sent no report within\nthe configured period (also without a sensor)."
+          },
           "rooms": {
             "type": "array",
             "items": {
@@ -614,17 +1089,66 @@
             },
             "description": "Rooms sorted by name."
           },
-          "sensor_faults": {
-            "type": "integer",
-            "format": "int64",
-            "description": "Number of doorways whose sensor last reported a fault."
-          },
           "total": {
             "type": "integer",
             "format": "int64",
             "description": "Sum of the room occupancies."
           }
         }
+      },
+      "OccupancyCount": {
+        "type": "object",
+        "description": "The occupancy of a room after a passage interval in which people entered or left it.",
+        "required": [
+          "timestamp",
+          "count"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "People in the room after the interval, counted since local midnight."
+          },
+          "timestamp": {
+            "type": "integer",
+            "format": "int64",
+            "description": "End of the passage interval (Unix time)."
+          }
+        }
+      },
+      "Passage": {
+        "type": "object",
+        "description": "A passage interval of a doorway, as the sensor reported it.",
+        "required": [
+          "interval_end",
+          "inbound",
+          "outbound"
+        ],
+        "properties": {
+          "inbound": {
+            "type": "integer",
+            "format": "int64",
+            "description": "People who went into the inside room."
+          },
+          "interval_end": {
+            "type": "integer",
+            "format": "int64",
+            "description": "End of the interval (Unix time): when the report arrived."
+          },
+          "outbound": {
+            "type": "integer",
+            "format": "int64",
+            "description": "People who went out of the inside room."
+          }
+        }
+      },
+      "Role": {
+        "type": "string",
+        "description": "What a user may do.",
+        "enum": [
+          "viewer",
+          "admin"
+        ]
       },
       "Room": {
         "type": "object",
@@ -677,7 +1201,7 @@
           "name",
           "occupancy",
           "entries",
-          "sensor_faults",
+          "failed_sensors",
           "crowded"
         ],
         "properties": {
@@ -690,6 +1214,11 @@
             "format": "int64",
             "description": "People who entered the room since local midnight, with the doorways' rooms."
           },
+          "failed_sensors": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Number of doorways to or from the room whose sensor failed."
+          },
           "id": {
             "type": "integer",
             "format": "int64"
@@ -701,11 +1230,6 @@
             "type": "integer",
             "format": "int64",
             "description": "People in the room, counted since local midnight. May be negative with counting errors."
-          },
-          "sensor_faults": {
-            "type": "integer",
-            "format": "int64",
-            "description": "Number of doorways to or from the room whose sensor last reported a fault."
           }
         }
       },
@@ -747,6 +1271,26 @@
               }
             },
             "description": "People in the room since local midnight (from the `occupancy` table). With `bucket` 0: a\npoint after each passage interval, and a count of 0 at each local midnight up to now, where\nthe count restarts. Otherwise a point at the start of each bucket (with `bucket` [`DAY`],\neach local midnight) with the highest count within it."
+          }
+        }
+      },
+      "SessionInfo": {
+        "type": "object",
+        "description": "The logged-in user, and the server's version (shown only to them).",
+        "required": [
+          "name",
+          "role",
+          "version"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "role": {
+            "$ref": "#/components/schemas/Role"
+          },
+          "version": {
+            "type": "string"
           }
         }
       },

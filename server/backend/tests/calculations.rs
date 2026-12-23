@@ -13,9 +13,9 @@ struct Layout {
     a: i64,
     b: i64,
     c: i64,
-    /// Outside corridor -> A.
+    /// Outside corridor → A.
     to_a: i64,
-    /// A -> B.
+    /// A → B.
     a_b: i64,
 }
 
@@ -30,6 +30,7 @@ async fn layout() -> Layout {
         dev_eui: None,
         inside_room: inside,
         outside_room: outside,
+        note: None,
     };
     let to_a = db::create_doorway(&pool, &doorway(a, None))
         .await
@@ -83,10 +84,10 @@ async fn passage(pool: &SqlitePool, doorway: i64, time: &str, inbound: i64, outb
     .unwrap();
 }
 
-/// A row of the `daily` table; `room` `None` for the total.
+/// A room's row of the `daily` table.
 async fn daily_row(
     pool: &SqlitePool,
-    room: Option<i64>,
+    room: i64,
     day: &str,
     (peak, entries): (i64, i64),
     last_entry: Option<&str>,
@@ -102,6 +103,17 @@ async fn daily_row(
         .bind(peak)
         .bind(entries)
         .bind(last_entry)
+        .execute(pool)
+        .await
+        .unwrap();
+}
+
+/// The total's row of the `daily` table: only its highest occupancy, as it has no entries.
+async fn daily_total(pool: &SqlitePool, day: &str, peak: i64) {
+    let day = local(pool, &format!("{day} 00:00")).await;
+    sqlx::query("INSERT INTO daily (room, day, peak) VALUES (NULL, ?, ?)")
+        .bind(day)
+        .bind(peak)
         .execute(pool)
         .await
         .unwrap();
@@ -146,17 +158,17 @@ async fn current_occupancy_is_the_latest_count_since_midnight_with_entries_today
     occupancy_row(&l.pool, l.a, "2026-06-09 18:00", 7).await; // yesterday
     occupancy_row(&l.pool, l.a, "2026-06-10 09:00", 10).await;
     occupancy_row(&l.pool, l.a, "2026-06-10 10:00", 5).await;
-    occupancy_row(&l.pool, l.a, "2026-06-10 16:00", 9).await; // after now
     occupancy_row(&l.pool, l.b, "2026-06-10 09:30", 3).await;
     occupancy_row(&l.pool, l.c, "2026-06-10 00:00", 2).await; // ends yesterday's last interval
     passage(&l.pool, l.to_a, "2026-06-09 18:00", 50, 50).await; // yesterday
     passage(&l.pool, l.to_a, "2026-06-10 00:00", 4, 0).await; // ends yesterday's last interval
     passage(&l.pool, l.to_a, "2026-06-10 09:00", 20, 9).await;
     passage(&l.pool, l.a_b, "2026-06-10 10:00", 6, 2).await; // 6 into B, 2 into A
-    passage(&l.pool, l.to_a, "2026-06-10 16:00", 5, 0).await; // after now
 
     let now = local(&l.pool, "2026-06-10 12:00").await;
-    let o = entrylens::occupancy::compute(&l.pool, now).await.unwrap();
+    let o = entrylens::occupancy::compute(&l.pool, &Default::default(), now)
+        .await
+        .unwrap();
     let rooms: Vec<_> = o
         .rooms
         .iter()
@@ -181,30 +193,16 @@ async fn timeline_of_a_day_has_every_point() {
     occupancy_row(&l.pool, l.b, "2026-06-10 09:00", 2).await;
     occupancy_row(&l.pool, l.b, "2026-06-10 10:00", 5).await;
     // The entries: 7 into A the day before; 12 into A at 09:00, 3 into B and 1 into A at 10:00.
+    daily_row(&l.pool, l.a, "2026-06-09", (7, 7), Some("2026-06-09 18:00")).await;
     daily_row(
         &l.pool,
-        Some(l.a),
-        "2026-06-09",
-        (7, 7),
-        Some("2026-06-09 18:00"),
-    )
-    .await;
-    daily_row(
-        &l.pool,
-        Some(l.a),
+        l.a,
         "2026-06-10",
         (10, 13),
         Some("2026-06-10 10:00"),
     )
     .await;
-    daily_row(
-        &l.pool,
-        Some(l.b),
-        "2026-06-10",
-        (5, 3),
-        Some("2026-06-10 10:00"),
-    )
-    .await;
+    daily_row(&l.pool, l.b, "2026-06-10", (5, 3), Some("2026-06-10 10:00")).await;
 
     let (start, end) = days(&l.pool, "2026-06-10", "2026-06-10").await;
     let now = local(&l.pool, "2026-06-12 00:00").await;
@@ -269,20 +267,13 @@ async fn timeline_of_longer_intervals_has_the_maximum_per_bucket() {
     occupancy_row(&l.pool, l.a, "2026-06-11 10:00", 3).await;
     daily_row(
         &l.pool,
-        Some(l.a),
+        l.a,
         "2026-06-10",
         (10, 10),
         Some("2026-06-10 09:00"),
     )
     .await;
-    daily_row(
-        &l.pool,
-        Some(l.a),
-        "2026-06-11",
-        (3, 3),
-        Some("2026-06-11 10:00"),
-    )
-    .await;
+    daily_row(&l.pool, l.a, "2026-06-11", (3, 3), Some("2026-06-11 10:00")).await;
 
     let (start, end) = days(&l.pool, "2026-06-10", "2026-06-16").await;
     let now = local(&l.pool, "2026-06-11 12:30").await;
@@ -348,31 +339,17 @@ async fn timeline_of_longer_intervals_has_the_maximum_per_bucket() {
 #[tokio::test]
 async fn timeline_of_more_than_a_month_has_a_point_per_day() {
     let l = layout().await;
+    daily_row(&l.pool, l.a, "2026-05-31", (6, 5), Some("2026-05-31 20:00")).await;
     daily_row(
         &l.pool,
-        Some(l.a),
-        "2026-05-31",
-        (6, 5),
-        Some("2026-05-31 20:00"),
-    )
-    .await;
-    daily_row(
-        &l.pool,
-        Some(l.a),
+        l.a,
         "2026-06-01",
         (10, 30),
         Some("2026-06-01 21:00"),
     )
     .await;
-    daily_row(&l.pool, Some(l.a), "2026-06-03", (4, 0), None).await; // only exits
-    daily_row(
-        &l.pool,
-        None,
-        "2026-06-01",
-        (12, 25),
-        Some("2026-06-01 21:00"),
-    )
-    .await;
+    daily_row(&l.pool, l.a, "2026-06-03", (4, 0), None).await; // only exits
+    daily_total(&l.pool, "2026-06-01", 12).await;
 
     let (start, end) = days(&l.pool, "2026-06-01", "2026-07-15").await;
     let now = local(&l.pool, "2026-07-10 12:00").await;

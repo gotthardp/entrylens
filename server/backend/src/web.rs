@@ -5,11 +5,11 @@
 use std::sync::Arc;
 
 use axum::body::Bytes;
-use axum::http::{HeaderValue, Uri, header};
+use axum::http::{HeaderValue, Method, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
 use rust_embed::RustEmbed;
 
-use crate::api::ApiError;
+use crate::error::ApiError;
 
 /// Built by `npm run build` in `frontend/`. Without it, the server still builds and serves the
 /// API, but no web pages.
@@ -18,25 +18,21 @@ use crate::api::ApiError;
 #[allow_missing = true]
 struct Assets;
 
-/// Placeholder for the site's name in `index.html`.
+/// Placeholder for the site's name in `index.html`. The server's version is not filled in: every
+/// visitor gets this page, and only users see the version (`/api/v1/session`).
 const TITLE: &str = "%ENTRYLENS_TITLE%";
-/// Placeholder for the server's version in `index.html`.
-const VERSION: &str = "%ENTRYLENS_VERSION%";
 
-/// The frontend's `index.html` with the site's name and the server's version, prepared once.
+/// The frontend's `index.html` with the site's name, prepared once.
 pub struct Frontend {
     /// `None` if the frontend is not built.
     index: Option<Bytes>,
 }
 
 impl Frontend {
-    /// Fills `title` (HTML-escaped) into `index.html` in place of [`TITLE`], and the server's version
-    /// in place of [`VERSION`].
+    /// Fills `title` (HTML-escaped) into `index.html` in place of [`TITLE`].
     pub fn new(title: &str) -> Self {
         let index = Assets::get("index.html").map(|file| {
-            let html = String::from_utf8_lossy(&file.data)
-                .replace(TITLE, &escape_html(title))
-                .replace(VERSION, env!("CARGO_PKG_VERSION"));
+            let html = String::from_utf8_lossy(&file.data).replace(TITLE, &escape_html(title));
             Bytes::from(html)
         });
         Self { index }
@@ -44,11 +40,19 @@ impl Frontend {
 }
 
 /// Serves a frontend file, or `index.html` for any other path so that the frontend's routes
-/// work on reload. Unknown paths under `/api/` get a JSON 404.
-pub async fn static_file(uri: Uri, frontend: Arc<Frontend>) -> Response {
+/// work on reload. Unknown paths under `/api/` get a JSON 404; methods other than GET and HEAD a
+/// 405, so that a request to a wrong path fails instead of getting the page.
+pub async fn static_file(method: Method, uri: Uri, frontend: Arc<Frontend>) -> Response {
     let path = uri.path().trim_start_matches('/');
     if path == "api" || path.starts_with("api/") {
         return ApiError::not_found("not found").into_response();
+    }
+    if method != Method::GET && method != Method::HEAD {
+        return (
+            [(header::ALLOW, HeaderValue::from_static("GET, HEAD"))],
+            ApiError::new(StatusCode::METHOD_NOT_ALLOWED, "method not allowed"),
+        )
+            .into_response();
     }
     match Assets::get(path).filter(|_| !path.is_empty()) {
         Some(file) => respond(path, file.data),

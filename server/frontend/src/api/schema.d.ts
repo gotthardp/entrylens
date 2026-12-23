@@ -4,6 +4,44 @@
  */
 
 export interface paths {
+    "/api/v1/app-code": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Makes a one-time code that logs the Android app in as the administrator, for the QR code. */
+        post: operations["create_app_code"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/chirpstack": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * An event of ChirpStack's HTTP integration, JSON-encoded, with the header `Authorization:
+         *     Bearer <token>`. The counter uplinks of known sensors are stored; other events, and uplinks of
+         *     unknown devices or on other FPorts, are ignored. Every event is logged.
+         */
+        post: operations["chirpstack_event"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/doorways": {
         parameters: {
             query?: never;
@@ -31,6 +69,100 @@ export interface paths {
         put: operations["update_doorway"];
         post?: never;
         delete: operations["delete_doorway"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/doorways/{id}/passages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["doorway_passages"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Server-Sent Events: `changed` (the message's data) whenever a sensor report is stored or the
+         *     configuration is edited, after which the pages reload their data; a `code-used` event when an app
+         *     login code was used, after which a page showing one gets a new one; and a `ping` event every 15
+         *     seconds, by which a page notices a lost connection.
+         */
+        get: operations["events"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/login": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Starts a session, in a cookie. Failed logins are throttled per client address and per user
+         *     name (see `auth::Throttle`), and logged with the address, e.g. for fail2ban.
+         */
+        post: operations["login"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/login/code": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Starts a session of the Android app, in a cookie, with a one-time code that an administrator's
+         *     page showed. Refused codes are logged but not throttled: 256 random bits cannot be guessed.
+         */
+        post: operations["login_with_code"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/logout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["logout"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -84,6 +216,42 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/rooms/{id}/occupancy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["room_occupancy"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/session": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The logged-in user. A page that stays open, such as a wall screen, keeps its login: while it
+         *     has its live update stream open, its checks of the session (hourly) renew it, and its cookie.
+         */
+        get: operations["get_session"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/timeline": {
         parameters: {
             query?: never;
@@ -104,14 +272,38 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @description A one-time code that logs in the Android app. */
+        AppCode: {
+            code: string;
+            /**
+             * Format: int64
+             * @description How long the code is valid, in seconds.
+             */
+            valid_seconds: number;
+        };
+        /** @description A login of the Android app. */
+        CodeInput: {
+            /** @description The one-time code from the QR code. */
+            code: string;
+        };
         Doorway: {
+            /**
+             * @description The session of the last report, all `null` before the first report or after a change of
+             *     the DevEUI: the sensor's network address (8 hexadecimal digits in upper case), its frame
+             *     counter, and its cumulative counters of passages into and out of the inside room.
+             */
+            dev_addr?: string | null;
             /** @description DevEUI of the sensor, 16 hexadecimal digits in upper case; `null` for none. */
             dev_eui?: string | null;
+            /** Format: int64 */
+            f_cnt?: number | null;
             /**
              * Format: int64
              * @description Fault code the sensor last reported; 0 = no fault.
              */
             fault: number;
+            /** @description Firmware version the sensor reported after it last joined; `null` before. */
+            firmware?: string | null;
             /**
              * @description Whether passages were counted through the doorway; it then cannot be deleted, nor can its
              *     rooms be changed.
@@ -119,6 +311,8 @@ export interface components {
             has_passages: boolean;
             /** Format: int64 */
             id: number;
+            /** Format: int64 */
+            inbound_total?: number | null;
             /** Format: int64 */
             inside_room: number;
             /**
@@ -131,6 +325,10 @@ export interface components {
              * @description When the sensor last reported (Unix time); `null` before its first report.
              */
             last_report?: number | null;
+            /** @description Tells apart doorways connecting the same rooms, e.g. "north door"; `null` for none. */
+            note?: string | null;
+            /** Format: int64 */
+            outbound_total?: number | null;
             /**
              * Format: int64
              * @description `null` for a doorway to the outside corridor.
@@ -151,6 +349,11 @@ export interface components {
             /** Format: int64 */
             inside_room: number;
             /**
+             * @description Tells apart doorways connecting the same rooms, e.g. "north door": leading and trailing
+             *     spaces are removed, at most 50 characters; `null`, missing or empty for none.
+             */
+            note?: string | null;
+            /**
              * Format: int64
              * @description `null` for a doorway to the outside corridor.
              */
@@ -169,25 +372,67 @@ export interface components {
         ErrorBody: {
             error: string;
         };
+        /** @description A login. */
+        LoginInput: {
+            name: string;
+            password: string;
+        };
         Occupancy: {
             /**
              * Format: int64
              * @description Number of rooms whose occupancy exceeds their threshold.
              */
             crowded_rooms: number;
-            /** @description Rooms sorted by name. */
-            rooms: components["schemas"]["RoomOccupancy"][];
             /**
              * Format: int64
-             * @description Number of doorways whose sensor last reported a fault.
+             * @description Number of doorways whose sensor failed: it last reported a fault, or sent no report within
+             *     the configured period (also without a sensor).
              */
-            sensor_faults: number;
+            failed_sensors: number;
+            /** @description Rooms sorted by name. */
+            rooms: components["schemas"]["RoomOccupancy"][];
             /**
              * Format: int64
              * @description Sum of the room occupancies.
              */
             total: number;
         };
+        /** @description The occupancy of a room after a passage interval in which people entered or left it. */
+        OccupancyCount: {
+            /**
+             * Format: int64
+             * @description People in the room after the interval, counted since local midnight.
+             */
+            count: number;
+            /**
+             * Format: int64
+             * @description End of the passage interval (Unix time).
+             */
+            timestamp: number;
+        };
+        /** @description A passage interval of a doorway, as the sensor reported it. */
+        Passage: {
+            /**
+             * Format: int64
+             * @description People who went into the inside room.
+             */
+            inbound: number;
+            /**
+             * Format: int64
+             * @description End of the interval (Unix time): when the report arrived.
+             */
+            interval_end: number;
+            /**
+             * Format: int64
+             * @description People who went out of the inside room.
+             */
+            outbound: number;
+        };
+        /**
+         * @description What a user may do.
+         * @enum {string}
+         */
+        Role: "viewer" | "admin";
         Room: {
             /** Format: int64 */
             id: number;
@@ -218,6 +463,11 @@ export interface components {
              * @description People who entered the room since local midnight, with the doorways' rooms.
              */
             entries: number;
+            /**
+             * Format: int64
+             * @description Number of doorways to or from the room whose sensor failed.
+             */
+            failed_sensors: number;
             /** Format: int64 */
             id: number;
             name: string;
@@ -226,11 +476,6 @@ export interface components {
              * @description People in the room, counted since local midnight. May be negative with counting errors.
              */
             occupancy: number;
-            /**
-             * Format: int64
-             * @description Number of doorways to or from the room whose sensor last reported a fault.
-             */
-            sensor_faults: number;
         };
         /** @description Points of a room, `[time, count]` pairs ordered by time. */
         RoomTimeline: {
@@ -251,6 +496,12 @@ export interface components {
              *     each local midnight) with the highest count within it.
              */
             occupancy: number[][];
+        };
+        /** @description The logged-in user, and the server's version (shown only to them). */
+        SessionInfo: {
+            name: string;
+            role: components["schemas"]["Role"];
+            version: string;
         };
         Timeline: {
             /**
@@ -273,6 +524,82 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    create_app_code: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Code created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AppCode"];
+                };
+            };
+        };
+    };
+    chirpstack_event: {
+        parameters: {
+            query?: {
+                /**
+                 * @description `up`, `status`, `join`, `ack`, `txack`, `log`, `location` or `integration`; only `up` is
+                 *     used.
+                 */
+                event?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The event, as ChirpStack encodes it in JSON */
+        requestBody: {
+            content: {
+                "application/json": string;
+            };
+        };
+        responses: {
+            /** @description Event received, stored or ignored */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not a JSON-encoded uplink or join event */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Without the token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description From an address not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     list_doorways: {
         parameters: {
             query?: never;
@@ -324,7 +651,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description DevEUI of another doorway */
+            /** @description DevEUI of another doorway, or another doorway with the same rooms and note */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -378,7 +705,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Rooms of a doorway with passages, or DevEUI of another doorway */
+            /** @description Rooms of a doorway with passages, DevEUI of another doorway, or another doorway with the same rooms and note */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -425,6 +752,175 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
+            };
+        };
+    };
+    doorway_passages: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Only rows before this Unix time: that of the last row of the previous page; missing for
+                 *     the latest rows.
+                 */
+                before?: number;
+            };
+            header?: never;
+            path: {
+                /** @description Doorway id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of the doorway's passage intervals, newest first: the 100 latest before the given time; empty after the oldest */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Passage"][];
+                };
+            };
+            /** @description Invalid time */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unknown doorway */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    events: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description An endless stream of `changed` messages, `code-used` events, and `ping` events every 15 seconds */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": string;
+                };
+            };
+            /** @description Too many streams open in this session */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    login: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LoginInput"];
+            };
+        };
+        responses: {
+            /** @description Logged in; the session cookie is set */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionInfo"];
+                };
+            };
+            /** @description Wrong name or password */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too many failed logins; try again after `Retry-After` seconds */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    login_with_code: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CodeInput"];
+            };
+        };
+        responses: {
+            /** @description Logged in; the session cookie is set */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionInfo"];
+                };
+            };
+            /** @description The code is unknown, used or expired */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    logout: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Logged out; the session cookie is removed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -599,6 +1095,73 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    room_occupancy: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Only rows before this Unix time: that of the last row of the previous page; missing for
+                 *     the latest rows.
+                 */
+                before?: number;
+            };
+            header?: never;
+            path: {
+                /** @description Room id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of the room's occupancy values, newest first: the 100 latest before the given time; empty after the oldest */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OccupancyCount"][];
+                };
+            };
+            /** @description Invalid time */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unknown room */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    get_session: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The logged-in user */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionInfo"];
                 };
             };
         };

@@ -7,16 +7,16 @@
 -- hallway, visitors in A and C leave the way they came. Everyone leaves before closing, except a
 -- group of 20 that has just entered B, so that B is crowded until midnight.
 --
--- It also writes the derived occupancy and daily tables, and the sensors' last reports. The
--- database must contain no other passages: run purge.sql before running it again. Every run
--- differs (random()).
+-- It also writes the derived occupancy and daily tables, and the sensors' last reports and
+-- sessions. The database must contain no other passages: run purge.sql before running it again.
+-- Every run differs (random()).
 --
 --   sqlite3 entrylens.db < passages.sql
 
 .bail on
 BEGIN;
 
--- The demo doorways by name: A, B, C (from the hallway) and AB (A -> B).
+-- The demo doorways by name: A, B, C (from the hallway) and AB (A → B).
 CREATE TEMP TABLE demo_doorway (name TEXT PRIMARY KEY, id INTEGER NOT NULL);
 INSERT INTO demo_doorway
 SELECT r.name, d.id FROM doorways d JOIN rooms r ON r.id = d.inside_room
@@ -110,12 +110,21 @@ ON CONFLICT (doorway, interval_end) DO UPDATE SET inbound = inbound + excluded.i
 
 -- The sensors' last reports. They report also without traffic, so the last report is now, except
 -- that of the doorway from C into B, silent for two days and without passages. The sensor of the
--- doorway into C reports a fault, that of the doorway into B a low input voltage.
-UPDATE doorways SET voltage_mv = 4950, last_report = unixepoch() / 300 * 300;
+-- doorway into C reports a fault, that of the doorway into B a low input voltage. All run the
+-- same firmware.
+UPDATE doorways SET voltage_mv = 4950, last_report = unixepoch() / 300 * 300, firmware = '1.0.0';
 UPDATE doorways SET last_report = unixepoch() / 300 * 300 - 2 * 86400
 WHERE id NOT IN (SELECT id FROM demo_doorway);
 UPDATE doorways SET fault = 1 WHERE id = (SELECT id FROM demo_doorway WHERE name = 'C');
 UPDATE doorways SET voltage_mv = 4300 WHERE id = (SELECT id FROM demo_doorway WHERE name = 'B');
+
+-- Their session: each sensor joined 400 days ago and has reported every 5 minutes since, so its
+-- frame number counts the reports and its totals are the sums of its passages.
+UPDATE doorways SET
+    dev_addr = printf('01A2%04X', id),
+    f_cnt = 400 * 288 - (unixepoch() / 300 * 300 - last_report) / 300,
+    inbound_total = (SELECT COALESCE(SUM(inbound), 0) FROM passages WHERE doorway = doorways.id),
+    outbound_total = (SELECT COALESCE(SUM(outbound), 0) FROM passages WHERE doorway = doorways.id);
 
 -- The derived occupancy, with the doorways' rooms. A passage interval belongs to the local
 -- day in which it lies, i.e. of interval_end - 1 s.
@@ -137,8 +146,9 @@ SELECT room, t,
        SUM(delta) OVER (PARTITION BY room, date(t - 1, 'unixepoch', 'localtime') ORDER BY t)
 FROM step;
 
--- For each room and local day, and for the total (room NULL), the highest occupancy and the
--- entries (recomputed the same way by check.sql).
+-- For each room and local day the highest occupancy and the entries, and for the total (room
+-- NULL) the highest occupancy only: visitors can leave and come back, so how many came is not
+-- known (recomputed the same way by check.sql).
 WITH
 occupancy_day(room, day, t, count) AS (
     SELECT room,
@@ -166,10 +176,6 @@ entry(room, t, n) AS (
     SELECT d.outside_room, p.interval_end, p.outbound
     FROM passages p JOIN doorways d ON d.id = p.doorway
     WHERE d.outside_room IS NOT NULL
-    UNION ALL
-    SELECT NULL, p.interval_end, p.inbound
-    FROM passages p JOIN doorways d ON d.id = p.doorway
-    WHERE d.outside_room IS NULL
 ),
 entered(room, day, entries, last_entry) AS (
     SELECT room,
@@ -179,7 +185,7 @@ entered(room, day, entries, last_entry) AS (
     FROM entry GROUP BY room, day
 )
 INSERT INTO daily (room, day, peak, entries, last_entry)
-SELECT p.room, p.day, p.peak, COALESCE(e.entries, 0), e.last_entry
+SELECT p.room, p.day, p.peak, IIF(p.room IS NULL, NULL, COALESCE(e.entries, 0)), e.last_entry
 FROM peak p LEFT JOIN entered e ON e.room IS p.room AND e.day = p.day;
 
 COMMIT;

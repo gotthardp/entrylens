@@ -25,7 +25,8 @@ SELECT room, t,
        SUM(delta) OVER (PARTITION BY room, date(t - 1, 'unixepoch', 'localtime') ORDER BY t)
 FROM step;
 
--- For each room and local day, and for the total (room NULL), as in passages.sql.
+-- For each room and local day, and for the total (room NULL, without entries), as in
+-- passages.sql.
 CREATE TEMP VIEW expected_daily(room, day, peak, entries, last_entry) AS
 WITH
 occupancy_day(room, day, t, count) AS (
@@ -54,10 +55,6 @@ entry(room, t, n) AS (
     SELECT d.outside_room, p.interval_end, p.outbound
     FROM passages p JOIN doorways d ON d.id = p.doorway
     WHERE d.outside_room IS NOT NULL
-    UNION ALL
-    SELECT NULL, p.interval_end, p.inbound
-    FROM passages p JOIN doorways d ON d.id = p.doorway
-    WHERE d.outside_room IS NULL
 ),
 entered(room, day, entries, last_entry) AS (
     SELECT room,
@@ -66,7 +63,7 @@ entered(room, day, entries, last_entry) AS (
            SUM(n), MAX(CASE WHEN n > 0 THEN t END)
     FROM entry GROUP BY room, day
 )
-SELECT p.room, p.day, p.peak, COALESCE(e.entries, 0), e.last_entry
+SELECT p.room, p.day, p.peak, IIF(p.room IS NULL, NULL, COALESCE(e.entries, 0)), e.last_entry
 FROM peak p LEFT JOIN entered e ON e.room IS p.room AND e.day = p.day;
 
 CREATE TEMP TABLE difference AS
@@ -79,12 +76,16 @@ SELECT 'occupancy extra', * FROM (
     EXCEPT SELECT room, timestamp, count, NULL FROM expected_occupancy)
 UNION ALL
 SELECT 'daily missing', * FROM (
-    SELECT room, day, peak, entries || ' ' || IFNULL(last_entry, '-') FROM expected_daily
-    EXCEPT SELECT room, day, peak, entries || ' ' || IFNULL(last_entry, '-') FROM daily)
+    SELECT room, day, peak, IFNULL(entries, '-') || ' ' || IFNULL(last_entry, '-')
+    FROM expected_daily
+    EXCEPT SELECT room, day, peak, IFNULL(entries, '-') || ' ' || IFNULL(last_entry, '-')
+    FROM daily)
 UNION ALL
 SELECT 'daily extra', * FROM (
-    SELECT room, day, peak, entries || ' ' || IFNULL(last_entry, '-') FROM daily
-    EXCEPT SELECT room, day, peak, entries || ' ' || IFNULL(last_entry, '-') FROM expected_daily);
+    SELECT room, day, peak, IFNULL(entries, '-') || ' ' || IFNULL(last_entry, '-')
+    FROM daily
+    EXCEPT SELECT room, day, peak, IFNULL(entries, '-') || ' ' || IFNULL(last_entry, '-')
+    FROM expected_daily);
 
 SELECT 'differences in the occupancy and daily tables' AS check_result, COUNT(*) AS rows
 FROM difference;

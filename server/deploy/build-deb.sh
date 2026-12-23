@@ -23,7 +23,7 @@ install -D -m 755 "$binary" "$root/usr/bin/entrylens"
 install -D -m 644 "$server/deploy/entrylens.service" "$root/usr/lib/systemd/system/entrylens.service"
 install -D -m 644 "$server/deploy/sysusers.conf" "$root/usr/lib/sysusers.d/entrylens.conf"
 install -D -m 640 "$server/deploy/entrylens.toml" "$root/etc/entrylens.toml"
-install -D -m 644 "$server/LICENSE" "$root/usr/share/doc/entrylens/copyright"
+install -D -m 644 "$server/../LICENSE" "$root/usr/share/doc/entrylens/copyright"
 install -D -m 644 -t "$root/usr/share/entrylens/demo" "$server"/demo/*.sql
 
 # Shared library dependencies of the binary, e.g. "libc6 (>= 2.39), libgcc-s1 (>= 4.2)".

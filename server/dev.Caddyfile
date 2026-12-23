@@ -1,0 +1,26 @@
+# The reverse proxy of `make dev`: like the one in operation (README.md "Installation"), but over
+# plain HTTP, and with the downloads from the folder DOWNLOADS.
+{
+	# Leaves the admin port to an installed Caddy service
+	admin off
+	log {
+		format console
+		level ERROR
+		# An error for every live update stream that a page closes
+		exclude http.handlers.reverse_proxy
+	}
+}
+
+http://:8080 {
+	@downloads path /app/* /firmware/*
+	handle @downloads {
+		root * {$DOWNLOADS}
+		file_server
+	}
+	handle {
+		reverse_proxy 127.0.0.1:8000 {
+			# Waits for the backend, which starts after Caddy
+			lb_try_duration 10s
+		}
+	}
+}
