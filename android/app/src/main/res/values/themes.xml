@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Shown while the app starts: the background of the light colours in EntrylensTheme -->
+    <style name="Theme.Entrylens" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#FEF7FF</item>
+    </style>
+</resources>

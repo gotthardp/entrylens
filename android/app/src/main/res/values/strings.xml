@@ -1,0 +1,139 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: MPL-2.0 -->
+<resources>
+    <string name="app_name">Entrylens</string>
+
+    <!-- Login -->
+    <string name="login_name">Name</string>
+    <string name="login_password">Password</string>
+    <string name="login_show_password">Show</string>
+    <string name="login_hide_password">Hide</string>
+    <string name="login_button">Log in</string>
+    <string name="login_busy">Logging in</string>
+    <string name="login_scan">Scan the code</string>
+    <string name="login_scan_prompt">Scan the code on the Android app page</string>
+    <string name="login_scan_hint">On a computer, open the Entrylens web page and choose \"Android app\" at the bottom</string>
+    <string name="login_app_settings">App settings</string>
+    <string name="login_version">Version %1$s</string>
+    <string name="login_needs_camera">Allow the camera to scan the code</string>
+    <string name="login_needs_admin">Needs an administrator account</string>
+    <string name="login_throttled">Too many attempts: try again later</string>
+    <string name="login_throttled_seconds">Too many attempts: try again in %1$d s</string>
+    <string name="login_wrong">Wrong name or password</string>
+    <string name="login_code_used">This code was already used or has expired. Scan the new one.</string>
+    <string name="login_session_ended">The session has ended: log in again</string>
+    <string name="code_not_ours">Not an Entrylens code</string>
+    <string name="code_needs_newer_app">Update the app to use this code</string>
+    <string name="code_not_secure">The server\'s address is not secure (HTTPS)</string>
+
+    <!-- The main screen; "server" is "Site name (address)" -->
+    <string name="menu">Menu</string>
+    <string name="logout">Log out</string>
+    <string name="cancel">Cancel</string>
+    <string name="offline">Offline</string>
+    <string name="loading">Loading</string>
+    <string name="unknown">Unknown</string>
+    <string name="not_assigned">Not assigned</string>
+    <string name="server_unreachable">No connection to the server at %1$s</string>
+    <string name="server_unreachable_retrying">No connection to the server at %1$s: retrying</string>
+    <string name="nfc_missing">This phone has no NFC</string>
+    <string name="nfc_off">Turn on NFC</string>
+    <string name="nfc_settings">NFC settings</string>
+    <string name="tap">Hold the phone to a sensor</string>
+    <string name="tap_hint">Keep the back of the phone on the sensor for a moment to read its parameters</string>
+    <string name="tap_again_hint">Hold the phone to a sensor to re-read</string>
+    <string name="tap_reading">Reading the sensor</string>
+    <string name="tap_failed">Hold the phone still and tap again</string>
+    <string name="tap_not_ours">Not an Entrylens sensor</string>
+    <string name="tap_not_ours_hint">Hold the phone to an Entrylens sensor</string>
+    <string name="sensor">Sensor</string>
+    <string name="sensor_no_power">No power: the sensor neither counts nor reports</string>
+    <string name="doorway">Doorway</string>
+    <string name="doorway_choose">Choose the doorway where the sensor is mounted</string>
+    <string name="doorway_saving">Saving</string>
+    <string name="doorway_replace_question">%1$s has the sensor %2$s. Replace it with this one? That sensor is then not assigned.</string>
+    <string name="doorway_replace">Replace</string>
+    <string name="last_report">Last report</string>
+    <string name="last_report_none">No report yet</string>
+    <string name="last_report_none_hint">The sensor reports once it has power and has joined the network</string>
+    <string name="ago_seconds">%1$d s ago</string>
+    <string name="ago_minutes">%1$d min ago</string>
+    <string name="ago_hours">%1$d h ago</string>
+    <plurals name="ago_days">
+        <item quantity="one">%1$d day ago</item>
+        <item quantity="other">%1$d days ago</item>
+    </plurals>
+
+    <!-- The sensor's firmware -->
+    <string name="firmware">Firmware</string>
+    <string name="bootloader">Bootloader</string>
+    <string name="firmware_installing">Installing</string>
+    <string name="firmware_installing_hint">Tap the sensor again when its LED is steady green</string>
+    <string name="firmware_not_running">Not running</string>
+    <string name="firmware_not_running_hint">The sensor does not count: install the firmware</string>
+    <string name="firmware_unknown_hint">No version yet: the sensor writes it when it first starts</string>
+    <string name="firmware_none">No firmware downloaded: %1$s</string>
+    <string name="firmware_not_downloaded">Firmware %1$s is not downloaded yet: %2$s</string>
+    <string name="download_loading">loading</string>
+    <string name="download_unreachable">no connection to the server at %1$s</string>
+    <string name="download_failed_on">%1$s on %2$s</string>
+    <string name="download_index_damaged">the firmware index is damaged</string>
+    <string name="download_no_release">no firmware release is published</string>
+    <string name="download_answered">the server answered %1$d</string>
+    <string name="download_file_answered">the server answered %1$d for %2$s</string>
+    <string name="download_file_damaged">%1$s is damaged</string>
+    <string name="download_not_stored">the phone cannot store %1$s</string>
+    <string name="update_install">Install firmware</string>
+    <string name="update_reinstall">Reinstall %1$s</string>
+    <string name="update_to">Update to %1$s</string>
+    <string name="update_needs_power">An update needs the sensor powered</string>
+    <string name="update_file_damaged">The release file is damaged: it is downloaded again</string>
+
+    <!-- The upload -->
+    <string name="upload_reinstalling">Reinstalling %1$s</string>
+    <string name="upload_updating">Updating to %1$s</string>
+    <string name="upload_full_hint">The full image, as no patch fits the installed version</string>
+    <string name="upload_status">Status</string>
+    <string name="upload_status_tap">Hold the phone to the sensor</string>
+    <string name="upload_status_tap_again">Hold the phone to the sensor again</string>
+    <string name="upload_status_sending">Hold the phone still</string>
+    <string name="upload_status_other_sensor">This is another sensor</string>
+    <string name="upload_status_hint">Keep the back of the phone on the sensor until the end</string>
+    <string name="upload_sent">Sent</string>
+    <string name="upload_sent_kb">%1$d / %2$d kB</string>
+    <string name="upload_rate">%1$.1f kB/s</string>
+    <string name="upload_rate_left">%1$.1f kB/s, %2$d s left</string>
+    <string name="upload_updated">Updated to %1$s. Tap the sensor again when its LED is steady green.</string>
+    <string name="upload_reinstalled">Reinstalled %1$s. Tap the sensor again when its LED is steady green.</string>
+    <string name="upload_cancelled">The update was cancelled</string>
+    <string name="upload_refused">The sensor refused the update: %1$s</string>
+    <string name="upload_failed">The update failed: %1$s</string>
+    <string name="refused_base">wrong base version</string>
+    <string name="refused_too_large">the image is too large</string>
+    <string name="refused_memory">memory error</string>
+    <string name="refused_patch">invalid patch</string>
+    <string name="refused_signature">wrong hash or signature</string>
+    <string name="refused_status">status %1$d</string>
+    <string name="failed_message_size">the phone limits NFC messages to %1$d bytes</string>
+    <string name="failed_nfc">NFC error (%1$s)</string>
+    <string name="failed_answer">unexpected answer</string>
+    <string name="failed_offset">unexpected offset %1$d</string>
+    <string name="failed_not_ready">the sensor is not ready for updates</string>
+    <string name="failed_not_responding">the sensor stopped responding</string>
+    <string name="failed_no_answer">the sensor does not answer</string>
+    <string name="failed_mailbox_off">the sensor turned the mailbox off</string>
+    <string name="failed_refusals">the tag refuses the messages</string>
+
+    <!-- The app's own update -->
+    <string name="app_update">Update the app to %1$s</string>
+    <string name="app_update_note">After download the app will close, open it again</string>
+    <string name="app_update_downloading">Downloading %1$s</string>
+    <string name="app_update_percent">%1$d %%</string>
+    <string name="app_update_installing">Installing %1$s</string>
+    <string name="app_update_installing_note">The app will close, open it again</string>
+    <string name="app_update_allow">Allow Entrylens to install apps, then update again</string>
+    <string name="app_update_download_failed">The download failed: %1$s</string>
+    <string name="app_update_not_asked">Android did not ask to install the update</string>
+    <string name="app_update_refused">Android refused the update: %1$s</string>
+    <string name="app_update_not_stored">The phone cannot store the update</string>
+</resources>
