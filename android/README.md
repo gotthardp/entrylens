@@ -16,9 +16,9 @@ On the command line, use the JDK bundled with Android Studio, version 25 as the 
 asks for in `gradle/gradle-daemon-jvm.properties`. For the snap:
 
     export JAVA_HOME=/snap/android-studio/current/jbr
-    ./gradlew assembleDebug    # app/build/outputs/apk/debug/app-debug.apk
+    make debug                 # app/build/outputs/apk/debug/app-debug.apk
+    make test                  # unit tests
     ./gradlew installDebug     # to the phone connected by adb
-    ./gradlew test             # unit tests
 
 `net/ServerIntegrationTest` also runs the API client against a development server with the
 development users (`../server/backend/dev-users.sql`), when `ENTRYLENS_TEST_SERVER` names it, e.g.
@@ -37,16 +37,42 @@ page is open at, so open the page at an address that the phone reaches too, eith
 
 Only debug builds accept a plain HTTP address.
 
-It serves the downloads from `~/entrylens-release`: release a development build into its `firmware/`
-with `fw_image.py release ... --development` (firmware README "Releasing").
+The server offers the releases in `../deploy/releases/` for download. To try an update there:
 
-To try the app's own update, build an APK with a later `versionName` (`app/build.gradle.kts`) on the
-same computer, so with the same debug key, and put it into the folder as `app/entrylens-0.2.0.apk`
-with its `app/index.json` (DESIGN.md Section 2). The web interface's download link needs a copy
-named `app/entrylens.apk`.
+- **Firmware**: publish a test release in `../firmware/`, signed with the key that the sensor's
+  bootloader and firmware were built with, so the development key for a development sensor
+  (firmware README "Releasing"):
 
-The firmware release must be signed with the key the sensor's bootloader and firmware were built
-with: the development key for a development sensor.
+      make publish TEST=1 KEY=~/.config/entrylens/dev-signing.pem PUBLIC=dev.pub
+
+- **App**: raise `versionName` in `app/build.gradle.kts` and run `make publish TEST=1` here, on the
+  same computer, so with the same debug key.
+
+## Releasing
+
+`make publish` builds and signs the app, and puts it into `../deploy/releases/app/`, with its
+`index.json` and the link `entrylens.apk`, which the web interface offers for download. The server's
+package takes it from there ([deploy README](../deploy/README.md#release-process)).
+
+Once, make the release key. Keep the file and its password safe and backed up: without them, no
+phone accepts another update.
+
+```sh
+/snap/android-studio/current/jbr/bin/keytool -genkeypair -alias entrylens -keyalg RSA \
+    -keysize 4096 -validity 10000 -keystore ~/.config/entrylens/app-signing.p12
+```
+
+For each release:
+
+1. Raise `versionName` in `app/build.gradle.kts` and commit it.
+2. Run `make publish`, which asks for the password of the key. It refuses uncommitted changes, a
+   version that is not higher than the published one, and another key than that of the previous
+   release. For the first release, delete `../deploy/releases/app/` before, as it holds a test
+   release with another key.
+
+`make publish TEST=1` publishes a debug build, signed with this computer's debug key, for tests
+only. It also accepts uncommitted changes and the same version again; the app offers only a higher
+version as an update.
 
 ## Source layout
 

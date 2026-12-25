@@ -1,12 +1,15 @@
 Package: entrylens
 Version: @VERSION@
 Architecture: @ARCH@
-Maintainer: Petr Gotthard <ing.petr.gotthard@gmail.com>
+Installed-Size: @SIZE@
+Maintainer: Petr Gotthard <petr.gotthard@seznam.cz>
 Depends: @DEPENDS@
+Recommends: fail2ban, sudo
 Section: net
 Priority: optional
 Homepage: https://github.com/gotthardp/entrylens
 Description: Entrylens application server
  Stores rooms, doorways and passages counted by Entrylens people-counting
  sensors, and provides a web interface with the current occupancy of each
- room and entry statistics.
+ room and entry statistics. Includes the Android app and the sensors' firmware
+ for download.

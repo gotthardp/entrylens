@@ -2,11 +2,13 @@
 
 use std::io::IsTerminal;
 use std::net::SocketAddr;
+use std::path::PathBuf;
 use std::process::ExitCode;
 
 use entrylens::auth::{self, Role};
 use entrylens::config::{self, Config};
 use entrylens::events::Events;
+use entrylens::sensors;
 use tokio::net::TcpListener;
 use tracing_subscriber::EnvFilter;
 
@@ -31,9 +33,10 @@ Configuration: a TOML file, {config} by default, with the optional keys
 listen, database and title, and the [monitoring], [chirpstack], [http] and [alarm] sections.
 
 Environment:
-  ENTRYLENS_CONFIG  Path of the configuration file
-  RUST_LOG          Log level, e.g. debug (default info)
-  TZ                Time zone of the local days (default: the system's)
+  ENTRYLENS_CONFIG     Path of the configuration file
+  ENTRYLENS_DOWNLOADS  Folder with the released firmware (default /usr/share/entrylens)
+  RUST_LOG             Log level, e.g. debug (default info)
+  TZ                   Time zone of the local days (default: the system's)
 ";
 
 #[tokio::main]
@@ -84,7 +87,19 @@ async fn main() -> ExitCode {
 }
 
 async fn run() -> Result<(), String> {
-    let config = Config::load()?;
+    let mut config = Config::load()?;
+    let downloads = std::env::var_os("ENTRYLENS_DOWNLOADS")
+        .map_or_else(|| sensors::DEFAULT_DOWNLOADS.into(), PathBuf::from);
+    config.monitoring.firmware = match sensors::released_firmware(&downloads) {
+        Ok(version) => {
+            tracing::info!("released firmware: {version}");
+            Some(version)
+        }
+        Err(e) => {
+            tracing::warn!("{e}: sensors with outdated firmware are not highlighted");
+            None
+        }
+    };
     let database = config.database.display();
     let pool = entrylens::db::connect(&config.database)
         .await

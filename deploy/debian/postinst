@@ -11,6 +11,11 @@ if [ "$1" = configure ]; then
         systemctl daemon-reload
         systemctl enable entrylens.service
         systemctl restart entrylens.service
+        # Applies the jail, if fail2ban is installed and running.
+        systemctl try-reload-or-restart fail2ban.service 2>/dev/null || true
     fi
-    echo "Entrylens: add an administrator with: sudo -u entrylens entrylens user add <name> --admin"
+    # Only at the first installation; an upgrade passes the previous version.
+    if [ -z "$2" ]; then
+        echo "Entrylens: add an administrator with: sudo -u entrylens entrylens user add <name> --admin"
+    fi
 fi

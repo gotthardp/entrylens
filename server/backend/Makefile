@@ -1,40 +1,78 @@
 # SPDX-License-Identifier: MPL-2.0
 #
-# Backend commands; see ../README.md. Run `make help` for the targets.
+# Commands for the backend only; see ../README.md. Run `make help` for the targets.
+#
+# The backend also serves the web pages, but this Makefile does not build them. To build or run the
+# whole server, use the Makefile in ../.
 
-# Configuration used by `make run`; e.g. `make run CONFIG=lan.toml`.
+# Configuration file used by `make run`.
 CONFIG ?= dev.toml
-# Database used by `make demo`, as in dev.toml.
+# Database file created by `make demo`; the default is the one that dev.toml uses.
 DATABASE ?= entrylens.db
+# Folder with the releases; the firmware's is in firmware/. `make run` highlights the sensors with
+# another firmware version; `make demo` gives this version to the demo sensors.
+RELEASES ?= $(abspath ../../deploy/releases)
 
-# The coverage tools of rustc's LLVM version (Ubuntu package llvm-<version>).
-LLVM_VERSION := $(shell rustc -vV | sed -n 's/^LLVM version: \([0-9]*\).*/\1/p')
+# Tools for `make coverage`. Their version must match rustc's LLVM (Ubuntu package llvm-<version>).
+LLVM_VERSION = $(shell rustc -vV | sed -n 's/^LLVM version: \([0-9]*\).*/\1/p')
 LLVM_PROFDATA ?= llvm-profdata-$(LLVM_VERSION)
 LLVM_COV ?= llvm-cov-$(LLVM_VERSION)
-# The instrumented build, its profiles and temporary files go to target/coverage, not to /tmp,
-# which may be a small tmpfs.
+# Everything that `make coverage` writes goes to target/coverage, also the temporary files, as /tmp
+# may be too small.
 COVERAGE := $(CURDIR)/target/coverage
 COVERAGE_ENV := RUSTFLAGS="-C instrument-coverage" CARGO_TARGET_DIR=$(COVERAGE)/target \
 	LLVM_PROFILE_FILE=$(COVERAGE)/profiles/%p-%m.profraw TMPDIR=$(COVERAGE)/tmp
 
-.PHONY: help build release run test coverage lint format openapi demo clean
+# The folder must exist, even empty, when a debug build is compiled: otherwise that build does not
+# find the web pages built later.
+FRONTEND := ../frontend/dist
 
-help: ## Show the targets
-	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-8s %s\n", $$1, $$2}'
+.PHONY: help release debug run demo test coverage lint format api clean
 
-build: ## Build the debug binary
-	cargo build
+## help: Show the targets
+help:
+	@sed -n 's/^## /  /p' $(MAKEFILE_LIST)
 
-release: ## Build the release binary
+## release: Build the release binary, for the package (needs the built frontend)
+release:
+	@[ -f $(FRONTEND)/index.html ] || \
+	    { echo "the frontend is not built: run make release in ../" >&2; exit 1; }
 	cargo build --release
 
-run: ## Run the server with CONFIG (default dev.toml), logging at the debug level
-	ENTRYLENS_CONFIG=$(CONFIG) RUST_LOG=$${RUST_LOG:-entrylens=debug,tower_http=debug} cargo run
+$(FRONTEND):
+	mkdir -p $@
 
-test: ## Run the tests (the frontend test needs ../frontend/dist)
+## debug: Build the debug binary, without starting it (see run)
+debug: | $(FRONTEND)
+	cargo build
+
+## run: Run the debug build with CONFIG (default dev.toml), logging at the debug level
+run: | $(FRONTEND)
+	ENTRYLENS_CONFIG=$(CONFIG) ENTRYLENS_DOWNLOADS=$(abspath $(RELEASES)) \
+	    RUST_LOG=$${RUST_LOG:-entrylens=debug,tower_http=debug} cargo run
+
+## demo: Create DATABASE (default entrylens.db) anew with demo data; stop the server first
+# `user list` is run only to create the database: any command of the server creates a missing one,
+# with its tables.
+demo: | $(FRONTEND)
+	rm -f $(DATABASE) $(DATABASE)-shm $(DATABASE)-wal
+	mkdir -p target
+	printf 'database = "%s"\n' "$(DATABASE)" > target/demo.toml
+	ENTRYLENS_CONFIG=target/demo.toml cargo run -- user list
+	sqlite3 $(DATABASE) < ../demo/layout.sql
+	sqlite3 $(DATABASE) < ../demo/passages.sql
+	[ ! -f $(RELEASES)/firmware/index.json ] || sqlite3 $(DATABASE) "UPDATE doorways \
+	    SET firmware = json_extract(readfile('$(RELEASES)/firmware/index.json'), '$$.version') \
+	    WHERE firmware = '1.0.0'"
+	sqlite3 $(DATABASE) < ../demo/check.sql
+	sqlite3 $(DATABASE) < dev-users.sql
+
+## test: Run the tests
+test: | $(FRONTEND)
 	cargo test
 
-coverage: ## Measure the test coverage; details in target/coverage/html/index.html
+## coverage: Measure the test coverage; details in target/coverage/html/index.html
+coverage:
 	rm -rf $(COVERAGE)/profiles
 	mkdir -p $(COVERAGE)/tmp
 	$(COVERAGE_ENV) cargo test --lib --tests
@@ -45,35 +83,19 @@ coverage: ## Measure the test coverage; details in target/coverage/html/index.ht
 	$(LLVM_COV) report $$objects $$options && \
 	$(LLVM_COV) show $$objects $$options --format=html --output-dir=$(COVERAGE)/html
 
-lint: ## Check formatting and run clippy
+## lint: Check formatting and run clippy
+lint:
 	cargo fmt --check
 	cargo clippy --all-targets -- -D warnings
 
-format: ## Reformat with rustfmt
+## format: Reformat with rustfmt
+format:
 	cargo fmt
 
-openapi: ## Regenerate openapi.json from the code
+## api: Regenerate openapi.json from the code
+api: | $(FRONTEND)
 	UPDATE_OPENAPI=1 cargo test --test api openapi
 
-# The server creates the tables (and records its migrations), so it runs briefly on a free port,
-# until it has applied every migration; it may be stopped before it handles signals, so its exit
-# status is ignored, and the migrations are checked instead.
-MIGRATIONS := $(words $(wildcard migrations/*.sql))
-APPLIED := sqlite3 $(DATABASE) "SELECT COUNT(*) = $(MIGRATIONS) FROM _sqlx_migrations WHERE success" 2>/dev/null
-demo: build ## Create DATABASE (default entrylens.db) anew with the demo data and users (stop the server first)
-	rm -f $(DATABASE) $(DATABASE)-shm $(DATABASE)-wal
-	printf 'listen = "127.0.0.1:0"\ndatabase = "%s"\n' "$(DATABASE)" > target/demo.toml
-	ENTRYLENS_CONFIG=target/demo.toml target/debug/entrylens & pid=$$!; \
-	for i in $$(seq 100); do \
-	    [ "$$($(APPLIED))" = 1 ] && break; \
-	    sleep 0.2; \
-	done; \
-	kill $$pid; wait $$pid 2>/dev/null || true
-	[ "$$($(APPLIED))" = 1 ]
-	sqlite3 $(DATABASE) < ../demo/layout.sql
-	sqlite3 $(DATABASE) < ../demo/passages.sql
-	sqlite3 $(DATABASE) < ../demo/check.sql
-	sqlite3 $(DATABASE) < dev-users.sql
-
-clean: ## Remove the build
+## clean: Remove the build output; keeps the databases
+clean:
 	cargo clean

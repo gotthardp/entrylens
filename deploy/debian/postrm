@@ -5,4 +5,8 @@ set -e
 # The database in /var/lib/entrylens is kept, also on purge: passages are kept forever.
 if [ -d /run/systemd/system ]; then
     systemctl daemon-reload
+    if [ "$1" = purge ]; then
+        # The jail is a conffile, so only a purge deletes it.
+        systemctl try-reload-or-restart fail2ban.service 2>/dev/null || true
+    fi
 fi

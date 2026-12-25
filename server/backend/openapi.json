@@ -1015,7 +1015,8 @@
             "required": [
               "no_passage",
               "no_report",
-              "low_voltage"
+              "low_voltage",
+              "outdated_firmware"
             ],
             "properties": {
               "low_voltage": {
@@ -1029,6 +1030,10 @@
               "no_report": {
                 "type": "boolean",
                 "description": "No sensor report within the configured period, or none yet."
+              },
+              "outdated_firmware": {
+                "type": "boolean",
+                "description": "The sensor reported another firmware version than the released one; `false` if either is\nunknown."
               }
             }
           }

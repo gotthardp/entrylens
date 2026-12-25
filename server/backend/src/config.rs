@@ -176,6 +176,10 @@ pub struct Monitoring {
     pub no_report_hours: u32,
     /// Lowest acceptable input voltage of the sensors, in volts.
     pub min_voltage: f64,
+    /// The released firmware version, which the sensors should run; `None` if unknown. Not a
+    /// setting: read from the downloads at start-up ([`crate::sensors::released_firmware`]).
+    #[serde(skip)]
+    pub firmware: Option<String>,
 }
 
 impl Default for Monitoring {
@@ -184,6 +188,7 @@ impl Default for Monitoring {
             no_passage_hours: 24,
             no_report_hours: 6,
             min_voltage: 4.5,
+            firmware: None,
         }
     }
 }
@@ -355,6 +360,17 @@ mod tests {
             config.database,
             PathBuf::from("/var/lib/entrylens/entrylens.db")
         );
+    }
+
+    /// The settings file of the package has the defaults written out, except for the SMTP server.
+    #[test]
+    fn installed_file_has_the_defaults() {
+        let text = include_str!("../../../deploy/entrylens.toml");
+        let mut defaults = Config::default();
+        defaults.alarm.smtp_server = Some("127.0.0.1".to_owned());
+        defaults.alarm.smtp_tls = SmtpTls::None;
+        let installed = Config::parse(text).unwrap();
+        assert_eq!(format!("{installed:?}"), format!("{defaults:?}"));
     }
 
     #[test]

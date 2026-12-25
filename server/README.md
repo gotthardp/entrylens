@@ -2,68 +2,20 @@
 
 The application server stores the passages counted by Entrylens sensors and provides a web interface
 with the occupancy of the rooms, entry statistics and the status of the sensors. See
-[DESIGN.md](DESIGN.md) for the system. Without sensors, the server can run with
+[DESIGN.md](DESIGN.md) for the system. For development without sensors, there is
 [demo data](#demo-data). Licensed under the
 [Mozilla Public License 2.0](https://mozilla.org/MPL/2.0/).
 
 
 ## Installation
 
-On Ubuntu 26.04 or newer, from the `.deb` package (see [Building](#building)):
+The installation on a server, with the HTTPS proxy, is described step by step in
+[deploy/INSTALL.md](../deploy/INSTALL.md) Section 2.
 
-```sh
-sudo apt install ./entrylens_0.1.0_amd64.deb
-```
-
-It installs the server `/usr/bin/entrylens` as the systemd service `entrylens` (running as the user
-`entrylens`, enabled and started on installation), the configuration `/etc/entrylens.toml`, the
-database directory `/var/lib/entrylens/` and the demo scripts in `/usr/share/entrylens/demo/`. The
-server listens on `127.0.0.1:8080` only: a reverse proxy on the same host serves it over HTTPS.
-With [Caddy](https://caddyserver.com/), which gets and renews a Let's Encrypt certificate by itself
-(the server needs a public DNS name, and ports 80 and 443 open):
-
-```sh
-sudo apt install caddy
-```
-
-`/etc/caddy/Caddyfile`, which also serves the downloads (the Android app and the firmware) from
-`/srv/entrylens/`:
-
-```
-entrylens.example.org {
-    @downloads path /app/* /firmware/*
-    handle @downloads {
-        root * /srv/entrylens
-        header Content-Disposition attachment
-        header X-Content-Type-Options nosniff
-        file_server
-    }
-    handle {
-        reverse_proxy 127.0.0.1:8080
-    }
-}
-```
-
-The two headers make browsers save every file there instead of opening it: a web page among them
-would otherwise run as a part of the web interface, with the login of whoever opens it.
-
-```sh
-sudo install -d -o <login> -m 755 /srv/entrylens /srv/entrylens/app /srv/entrylens/firmware
-sudo systemctl reload caddy
-```
-
-`<login>` is the account that publishes the releases, the only one that may write there: signatures
-stop foreign releases, but not removed or older ones.
-
-Each release of the Android app goes into `/srv/entrylens/app/` (`android/README.md`), each
-firmware release into `/srv/entrylens/firmware/` (`firmware/README.md`); the downloads need no
-login.
-
-Then add the first administrator; the web interface is at `https://entrylens.example.org/`:
-
-```sh
-sudo -u entrylens entrylens user add <name> --admin
-```
+The `.deb` package ([building](../deploy/README.md#release-process)), for Debian 13 or
+newer, installs the server as the systemd service `entrylens`, running as the user `entrylens`,
+enabled and started on installation; [Files](#files) lists what it uses. The server listens on
+`127.0.0.1:8080` only: a reverse proxy on the same host serves it over HTTPS.
 
 ### Users
 
@@ -79,17 +31,21 @@ sudo -u entrylens entrylens user remove <name>         # also ends their session
 sudo -u entrylens entrylens user list
 ```
 
+As `root` without `sudo`, write `runuser -u entrylens --` instead of `sudo -u entrylens`. Do not run
+the commands as `root` itself, which could leave files that the server cannot write to.
+
 
 ## Configuration
 
 `/etc/entrylens.toml` ([TOML](https://toml.io/)); all keys are optional, unknown keys stop the
-server.
+server. The installed file has the defaults below written out, except for the SMTP server: it is
+set to a mail server on the same host.
 
 | Key        | Default                             | Description                                  |
 |------------|-------------------------------------|----------------------------------------------|
 | `listen`   | `"127.0.0.1:8080"`                  | Address and port of the web interface        |
 | `database` | `"/var/lib/entrylens/entrylens.db"` | SQLite database file                         |
-| `title`    | `"Entrylens"`                       | Name of the site, shown after "Entrylens"    |
+| `title`    | `"Entrylens"`                       | Name of the site, shown as "Entrylens / Name" |
 
 The `[monitoring]` section sets when the Configuration page highlights a doorway's sensor; without
 a report for `no_report_hours`, it also counts as failed in the Monitoring warnings and the fault
@@ -145,8 +101,10 @@ logged:
 The configuration file holds the SMTP password and the ChirpStack token: it is readable only by
 root and the server (mode `640`).
 
-`ENTRYLENS_CONFIG` names another configuration file; `RUST_LOG` (default `info`, set in the systemd
-unit) the log level. Occupancy is counted from midnight in the server's time zone (`timedatectl`).
+`ENTRYLENS_CONFIG` names another configuration file; `ENTRYLENS_DOWNLOADS` another folder than
+`/usr/share/entrylens` with the released firmware, whose version the sensors should run; `RUST_LOG`
+(default `info`, set in the systemd unit) the log level. Occupancy is counted from midnight in the
+server's time zone (`timedatectl`).
 
 
 ## Operation
@@ -157,8 +115,11 @@ sudo systemctl restart entrylens    # e.g. after changing the configuration
 journalctl -u entrylens             # logs
 ```
 
-- **Upgrade**: `sudo apt install ./entrylens_<version>_amd64.deb`; the service restarts and
-  migrates the database.
+- **Upgrade**: copy the new package into `/tmp` on the server and run
+  `sudo apt install /tmp/entrylens_<version>_amd64.deb`; the service restarts and migrates the
+  database. The package also replaces the Android app and the firmware for download:
+  the app then offers its own update, and each sensor's when the phone taps it. The Configuration
+  page highlights the sensors that still have another firmware.
 - **Back up** while running, into a file only root can read, as it holds the password hashes too. Do
   not copy the database file while the server runs.
 
@@ -177,50 +138,37 @@ journalctl -u entrylens             # logs
   sudo systemctl start entrylens
   ```
 - **Failed logins** are throttled by the server and logged as warnings with the client's address,
-  e.g. `login as "admin" from 203.0.113.9 failed`. To ban such addresses in the firewall with
-  fail2ban, `/etc/fail2ban/filter.d/entrylens.conf`:
-
-  ```ini
-  [Definition]
-  failregex = entrylens::api: login as ".*" from <HOST> (?:failed|refused: too many failed logins)$
-  journalmatch = _SYSTEMD_UNIT=entrylens.service
-  ```
-
-  and `/etc/fail2ban/jail.d/entrylens.conf`:
-
-  ```ini
-  [entrylens]
-  enabled = true
-  backend = systemd
-  maxretry = 10
-  findtime = 10m
-  bantime = 1h
-  ```
+  e.g. `login as "admin" from 203.0.113.9 failed`. fail2ban, if installed, bans such
+  addresses in the firewall ([deploy/INSTALL.md](../deploy/INSTALL.md) Section 2.6).
 
 Removing the package keeps the database.
 
+### Files
 
-## Demo Data
+From the package:
 
-The scripts in `/usr/share/entrylens/demo/` (`demo/` in the source) create three rooms, five
-doorways and 400 days of passages, with sensors in every state the web interface shows; their
-comments describe the details. The server creates the tables when it starts, so it must have run
-once:
+| Path                                        | Contents                                              |
+|---------------------------------------------|-------------------------------------------------------|
+| `/usr/bin/entrylens`                        | The server, with the web interface built in           |
+| `/etc/entrylens.toml`                       | Settings, with the ChirpStack token and any SMTP password |
+| `/var/lib/entrylens/`                       | The database `entrylens.db`, with its `-wal` and `-shm` files while the server runs; created by the service |
+| `/usr/share/entrylens/app/`, `/usr/share/entrylens/firmware/` | The Android app and the sensors' firmware, which Caddy serves for download, without a login |
+| `/usr/lib/systemd/system/entrylens.service` | The systemd service                                   |
+| `/usr/lib/sysusers.d/entrylens.conf`        | The system user `entrylens`                           |
+| `/etc/fail2ban/filter.d/entrylens.conf`, `/etc/fail2ban/jail.d/entrylens.conf` | The bans after failed logins |
+| `/usr/share/doc/entrylens/copyright`        | The license                                           |
 
-```sh
-sudo systemctl stop entrylens
-cd /usr/share/entrylens/demo
-sudo -u entrylens sqlite3 /var/lib/entrylens/entrylens.db < layout.sql
-sudo -u entrylens sqlite3 /var/lib/entrylens/entrylens.db < passages.sql
-sudo systemctl start entrylens
-```
+Set up during the installation ([deploy/INSTALL.md](../deploy/INSTALL.md) Section 2):
 
-The data ends when `passages.sql` runs, so the sensors show as silent after `no_report_hours`. To
-refresh it, run `purge.sql` and then `passages.sql`. `purge.sql` also clears the demo data before
-going live: the passages, the occupancy and daily values, and the sensors' reported status and
-sessions (it keeps the rooms and doorways); `check.sql` verifies the stored occupancy and daily
-values against the passages, and prints today's occupancy and entries per room for comparison with
-the web interface.
+| Path                                        | Contents                                              |
+|---------------------------------------------|-------------------------------------------------------|
+| `/etc/caddy/Caddyfile`                      | The HTTPS site                                        |
+| `/etc/postfix/main.cf`, `/etc/postfix/sasl_passwd` | The e-mail relay, and its password             |
+| `/etc/fail2ban/jail.d/entrylens.local`     | The address exempt from the bans                      |
+| `/etc/ssh/sshd_config.d/10-entrylens.conf`  | SSH login only with a key, not as `root`              |
+| `/etc/apt/apt.conf.d/52entrylens`           | The automatic restart after updates                   |
+
+The logs are in the systemd journal.
 
 
 ## Development
@@ -246,12 +194,12 @@ the server refuses to start with them when `secure_cookies` is on, as it is outs
 
 The server is then at `http://<this machine>:8080/`, also from the LAN, for the browser, the phone
 and ChirpStack. As in operation, Caddy serves it (`dev.Caddyfile`): the downloads from the folder
-`DOWNLOADS` (`make dev DOWNLOADS=...`, default `~/entrylens-release`, with `app/` and `firmware/`),
+`../deploy/releases/`, with `app/` and `firmware/` (another one with `make dev RELEASES=<folder>`),
 and everything else from the backend, with the built frontend. For work on the frontend, port 5173
 shows its changes immediately. Ctrl+C stops all three.
 
-Run `make demo` again to refresh the demo data. The development configuration is `backend/dev.toml`;
-its `title` sets the site's name, "Development". It turns `secure_cookies` off, as `make dev` serves
+The development configuration is `backend/dev.toml`; its `title` sets the site's name,
+"Development". It turns `secure_cookies` off, as `make dev` serves
 plain HTTP; ChirpStack sends the token it sets. The backend logs at the debug level, every request
 and the raw ChirpStack events; `RUST_LOG=info make dev` is quieter.
 `backend/.cargo/config.toml` sets the time zone to `Europe/Prague` for the backend run from the
@@ -272,29 +220,38 @@ WSL's address may change when WSL restarts; then run the first two lines again.
 
 | Target          | Does                                                                    |
 |-----------------|-------------------------------------------------------------------------|
-| `make dev`      | runs the backend behind Caddy, and the frontend development server      |
-| `make run`      | runs only the backend, with the built frontend at port 8000             |
-| `make demo`     | creates `backend/entrylens.db` anew with demo data                      |
-| `make test`     | runs the frontend and backend tests                                     |
+| `make dev`      | runs the debug build behind Caddy, and the frontend development server  |
+| `make run`      | runs only the debug build, with the built frontend, at port 8000        |
+| `make demo`     | only creates the database `backend/entrylens.db` anew, with demo data   |
+| `make test`     | runs the tests of the frontend and the backend                          |
 | `make coverage` | measures the backend's test coverage, see below                         |
 | `make lint`     | runs rustfmt, clippy, tsc, ESLint and Prettier                          |
 | `make format`   | reformats the backend and the frontend                                  |
-| `make api`      | regenerates `openapi.json` and the frontend's types after an API change |
-| `make build`    | builds the frontend and the release binary, which embeds it             |
-| `make deb`      | builds the `.deb` package                                               |
+| `make api`      | regenerates `openapi.json` and the frontend's types after a change of the API or the version |
+| `make debug`    | builds the frontend and the debug binary, without starting it           |
+| `make release`  | builds the release binary, with the frontend in it                      |
+| `make install`  | copies it into `DESTDIR`, for the package ([deploy](../deploy/README.md)) |
+| `make clean`    | removes the build output; keeps the databases and the frontend's dependencies |
 
-`make help` lists all targets. A backend test fails if `openapi.json` is out of date; the API is
-described there, and served at `/api/openapi.json`. The frontend tests also run in `Europe/Prague`
-(set in `frontend/package.json`). The frontend's pages are tested manually against the demo data.
+`make help` lists the targets. Every target first builds the frontend if it needs it and a source
+changed. `backend/` and `frontend/` have Makefiles of their own, for work on only one of them. A
+backend test fails if `openapi.json` is out of date; the API is described there, and served at
+`/api/openapi.json`. The frontend tests also run in `Europe/Prague` (set in
+`frontend/package.json`). The frontend's pages are tested manually against the demo data.
 
 `make coverage` prints the coverage per file and writes a report to
 `backend/target/coverage/html/index.html`. It needs the LLVM tools of `rustc`'s LLVM version
 (`rustc -vV`), e.g. `sudo apt install llvm-21`.
 
+### Demo data
 
-## Building
+`make demo` creates three rooms, five doorways and 400 days of passages, with sensors in every state
+the web interface shows. It uses the scripts in `demo/`, whose comments describe the details; they
+are not in the package.
 
-`make deb` builds the package into `backend/target/debian/entrylens_<version>_<arch>.deb`, with the
-`version` of `backend/Cargo.toml`. Build it on Ubuntu 26.04 and on the CPU architecture of the
-target server.
-
+The data ends when `passages.sql` runs, so the sensors show as silent after `no_report_hours`. To
+refresh it, run `make demo` again, or `purge.sql` and then `passages.sql`, which keeps the rooms,
+the doorways and the users. `purge.sql` deletes the passages, the occupancy and daily values, the
+sensors' reported status and sessions, and the alarms; `check.sql` verifies the stored occupancy and
+daily values against the passages, and prints today's occupancy and entries per room for comparison
+with the web interface.

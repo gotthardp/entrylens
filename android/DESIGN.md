@@ -17,8 +17,8 @@ With a paired phone the staff do three jobs, each starting with a tap of the sen
 
 A sensor that is not at hand, such as a lost one, is unassigned on the web instead.
 
-The steps at the doorway are in `../INSTALL.md` Section 5. They rely on the app in two ways: it
-reads the tag of a sensor without power, so a new sensor is assigned before it is powered, and it
+The steps at the doorway are in `../deploy/INSTALL.md` Section 5. They rely on the app in two ways:
+it reads the tag of a sensor without power, so a new sensor is assigned before it is powered, and it
 shows the age of the last report, so a second tap confirms that the server receives the sensor, also
 after a firmware update.
 
@@ -28,7 +28,7 @@ few steps and large controls, and the phone has to stay still only during a firm
 ## 2. Installation
 
 The app needs a phone with NFC and Android 8.0 or newer. It is not in Google Play. The developer
-publishes each version in the server's download area, as a signed APK with an index,
+publishes each version in the server's package, as a signed APK with an index,
 `app/index.json`:
 
 ```json
@@ -40,8 +40,8 @@ publishes each version in the server's download area, as a signed APK with an in
 ```
 
 Beside them, `app/entrylens.apk` is always the latest version, which the staff install from the web
-interface's "Android app" page (server DESIGN.md "Android app", `../INSTALL.md` Section 5). The
-developer registers the app and its release key with Google's developer verification, as phones
+interface's "Android app" page (server DESIGN.md "Android app", `../deploy/INSTALL.md` Section 5).
+The developer registers the app and its release key with Google's developer verification, as phones
 refuse apps from unverified developers.
 
 The app then updates itself. It reads this index with the firmware index (Section 4.2); when the
@@ -283,7 +283,7 @@ The firmware's side is in firmware DESIGN.md Section 4.7.
 
 ### 4.1 Releases
 
-The developer publishes each release in the server's download area (server DESIGN.md "Build and
+The developer publishes each release in the server's package (server DESIGN.md "Build and
 deployment"), with an index, `firmware/index.json`, both written by the release tool (firmware
 README "Releasing"):
 
@@ -291,14 +291,14 @@ README "Releasing"):
 {
   "version": "1.3.0",
   "full": {
-    "file": "entrylens-1.3.0.patch",
+    "file": "entrylens-1.3.0.update",
     "size": 104090,
     "sha256": "9f2c...e01a"
   },
   "patches": [
     {
       "from": "1.2.0",
-      "file": "entrylens-1.2.0-1.3.0.patch",
+      "file": "entrylens-1.2.0-1.3.0.update",
       "size": 14414,
       "sha256": "4b7d...c9f3"
     }

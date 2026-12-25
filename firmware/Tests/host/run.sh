@@ -3,7 +3,8 @@
 # Builds and runs the host tests; call from the firmware folder, after a cmake --preset has
 # downloaded the external libraries (README).
 set -e
-out="${TMPDIR:-/tmp}/entrylens_host_tests"
+out=build/host/tests
+mkdir -p build/host
 mono=external/monocypher-4.0.3/src
 detools=external/detools-0.53.1/c
 defs="-DENDNODE -DDETOOLS_CONFIG_FILE_IO=0 -DDETOOLS_CONFIG_COMPRESSION_NONE=0

@@ -750,7 +750,8 @@ async fn doorways_are_validated_and_protect_their_rooms() {
     let status = json!({
         "has_passages": false, "fault": 0, "voltage_mv": null, "last_report": null,
         "firmware": null, "last_passage": null, "dev_addr": null, "f_cnt": null, "inbound_total": null,
-        "outbound_total": null, "no_passage": true, "no_report": true, "low_voltage": false
+        "outbound_total": null, "no_passage": true, "no_report": true, "low_voltage": false,
+        "outdated_firmware": false
     });
     let doorway = |id: i64, inside: i64, outside: Option<i64>| {
         let mut d = json!({
@@ -888,6 +889,35 @@ async fn doorways_are_validated_and_protect_their_rooms() {
     )
     .await;
     assert_eq!(status, StatusCode::NO_CONTENT);
+}
+
+#[tokio::test]
+async fn firmware_other_than_the_released_one_is_outdated() {
+    let pool = entrylens::db::connect_in_memory().await.unwrap();
+    let mut state = state(&pool);
+    let cookie = login_as(&app_of(state.clone()), &pool, "admin", Role::Admin).await;
+    let app = browser(app_of(state.clone()), &cookie);
+    let a = create_room(&app, "A").await;
+    create_doorway(&app, a, None).await;
+    for (released, reported, outdated) in [
+        (Some("1.3.0"), Some("1.3.0"), false),
+        (Some("1.3.0"), Some("1.2.0"), true),
+        (Some("1.3.0"), None, false),
+        (None, Some("1.2.0"), false),
+    ] {
+        sqlx::query("UPDATE doorways SET firmware = ?")
+            .bind(reported)
+            .execute(&pool)
+            .await
+            .unwrap();
+        state.monitoring.firmware = released.map(str::to_owned);
+        let app = browser(app_of(state.clone()), &cookie);
+        let (_, doorways) = call(&app, Method::GET, "/api/v1/doorways", None).await;
+        assert_eq!(
+            doorways[0]["outdated_firmware"], outdated,
+            "{released:?} {reported:?}"
+        );
+    }
 }
 
 #[tokio::test]

@@ -141,6 +141,8 @@ The Configuration page highlights doorways whose sensors meet any of the followi
 - No passage has been detected for a configurable period
 - No sensor report has been received within a configurable reporting interval
 - The reported input voltage is below the lowest acceptable voltage
+- The reported firmware version is not the released one, which the server has for download: the
+  sensor still has to be updated with the Android app
 
 A doorway without a sensor, or whose sensor has not reported yet, counts as silent, in the
 highlights, the Monitoring warnings and the fault alarm alike: the occupancy of its rooms is
@@ -172,8 +174,8 @@ The server's administrator manages the users with the `entrylens user` command (
 of at least 12 characters, roles), and sets up the server in its settings file, not in the web
 interface:
 
-- Name of the site shown in the web interface, after "Entrylens" in the browser's title bar and in
-  the title of the Monitoring and login pages, and in the Android app
+- Name of the site: shown in the web interface as "Entrylens / Name", in the browser's title bar and
+  in the title of the Monitoring and login pages, and in the Android app
 - How long a login lasts: unused, and in all
 - Token that ChirpStack sends with the sensor reports
 - E-mail server and the alarm recipients
@@ -330,7 +332,9 @@ reverse proxy (Caddy) on the same host; the server speaks plain HTTP on `127.0.0
 - **Settings**: TOML file `/etc/entrylens.toml` (path overridable with `ENTRYLENS_CONFIG`), not the
   database; unknown keys are rejected at start-up. The site's name is filled into `index.html` as
   the server serves it, so there is no settings endpoint; the server's version comes with
-  `/session` (Access control).
+  `/session` (Access control). The released firmware version is read at start-up from
+  `firmware/index.json` in the downloads (Build and deployment); without it, no firmware counts as
+  outdated.
 - **Logging**: `tracing` to stdout, collected by journald; level set by `RUST_LOG`. Requests are
   logged at the debug level (`tower-http`), server errors at the error level.
 
@@ -490,7 +494,7 @@ too many failed logins or event streams.
 | `PUT    /rooms/{id}`                   | Update room (name and threshold)                       |
 | `DELETE /rooms/{id}`                   | Delete room (409 if used by a doorway)                 |
 | `GET    /rooms/{id}/occupancy?before=<unix>` | `[{ timestamp, count }]` - a page of the room's `occupancy` rows: the latest 100 before `before` (optional), newest first |
-| `GET    /doorways`                     | List doorways, with the sensor status: last passage, `no_passage`, `no_report`, `low_voltage`, firmware; and the session of the last report |
+| `GET    /doorways`                     | List doorways, with the sensor status: last passage, `no_passage`, `no_report`, `low_voltage`, firmware, `outdated_firmware`; and the session of the last report |
 | `POST   /doorways`                     | Create doorway                                         |
 | `PUT    /doorways/{id}`                | Update doorway: DevEUI, note, and rooms only while it has no passages (else 409) |
 | `DELETE /doorways/{id}`                | Delete doorway (409 if it has passages)                |
@@ -524,22 +528,29 @@ and return `405` to other methods.
 - One program serving the API and the frontend, one process, one port, one SQLite file; plain HTTP
   on `127.0.0.1`, behind a reverse proxy on the same host that terminates HTTPS (Caddy, with its
   automatic Let's Encrypt certificates); no Docker.
-- The proxy also serves the downloads under `/app/` and `/firmware/`, from `/srv/entrylens/` (the
-  Caddyfile in README.md), where the developer copies each release: the Android app and the signed
-  firmware images, with the indexes `app/index.json` and `firmware/index.json` that the app reads
-  (`android/DESIGN.md` Sections 2 and 4.1). They need no login: the images are signed and the app
-  is open source. The "Android app" page links to the latest app, `app/entrylens.apk`.
+- The proxy also serves the downloads under `/app/` and `/firmware/`, from `/usr/share/entrylens/`
+  (the Caddyfile in `../deploy/INSTALL.md`): the Android app and the signed firmware images, with
+  the indexes `app/index.json` and `firmware/index.json` that the app reads (`android/DESIGN.md`
+  Sections 2 and 4.1). They need no login: the images are signed and the app is open source. The
+  "Android app" page links to the latest app, `app/entrylens.apk`.
+- The package contains these downloads, so one installation updates the server, the app and the
+  firmware together, in versions tested together. So each release of the app or the firmware needs a
+  new package.
 - The museum's network lets the LoRaWAN gateway connect out to the server over HTTPS, for
   ChirpStack's HTTP integration (on the gateway, or on a separate ChirpStack server).
-- Installed on a public Linux server, separate from ChirpStack, running Ubuntu 26.04 or newer,
-  as a `.deb` built with `dpkg-deb`. A binary built against a newer glibc does not start on an
-  older release, so the package is built on Ubuntu 26.04.
-- Besides the Entrylens package, the server uses only standard Ubuntu packages (Caddy, fail2ban,
-  `sqlite3` for backups), from no other repository.
-- The package installs the binary, a system user `entrylens`, the data directory
+- Installed on a public Linux server, separate from ChirpStack, running Debian 13 or newer, as a
+  `.deb` built with `dpkg-deb`. Debian gives free security updates for every package the server
+  needs; Ubuntu does not for Caddy and fail2ban.
+- The package is built on Ubuntu 26.04, as the Rust and Node.js of Debian 13 are too old. The binary
+  needs only glibc 2.34, although Ubuntu's is newer than Debian's 2.41; `dpkg-shlibdeps` writes the
+  version into the package, so `apt` refuses one that would not start.
+- Besides the Entrylens package, the server uses only standard Debian packages (Caddy, fail2ban,
+  Postfix for the alarm e-mails, `sqlite3` for backups), from no other repository.
+- The package installs the binary, the downloads, a system user `entrylens`, the data directory
   `/var/lib/entrylens/` (kept when the package is removed), the settings file (a conffile, mode
-  `640`, as it holds the ChirpStack token and the SMTP password), a hardened systemd unit and the
-  demo scripts. An upgrade restarts the service, which applies new migrations.
+  `640`, as it holds the ChirpStack token and the SMTP password), a hardened systemd unit, and the
+  fail2ban filter and jail for failed logins. An upgrade restarts the service, which applies new
+  migrations. fail2ban is only recommended, not required, as the server throttles logins itself.
 - Backups with `sqlite3 ... ".backup <file>"`; copying the file directly is unsafe in WAL mode. The
   museum makes them itself; the package brings no backup job.
 - The server does not watch itself: the museum's own monitoring (e.g. Zabbix) checks `/livez` and

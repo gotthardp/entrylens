@@ -14,15 +14,16 @@ Design: [DESIGN.md](DESIGN.md); hardware: [../hardware/DESIGN.md](../hardware/DE
 ## Requirements
 
 ```sh
-sudo apt install gcc-arm-none-eabi cmake ninja-build openocd python3 python3-serial
+sudo apt install gcc-arm-none-eabi cmake ninja-build openocd python3 python3-serial \
+    python3-venv rsync
 ```
 
 A CMSIS-DAP probe (DAPLink) on the SWD connector; it also provides the service UART
 `/dev/ttyACM0`. STM32CubeMX is needed only to change `cubemx/firmware.ioc`.
 
-The first `cmake --preset` needs internet access: it downloads two libraries into `external/`
+The first build needs internet access: it downloads two libraries into `external/`
 (not in the repository) and checks each against the hash pinned in `cmake/external.cmake`;
-later configures work offline. They are Monocypher 4.0.3 (SHA-512 and Ed25519 for signed
+later builds work offline. They are Monocypher 4.0.3 (SHA-512 and Ed25519 for signed
 images) and the C patch decoder of detools 0.53.1 (firmware update patches). The Python tools
 that make and sign images need the packages of `tools/requirements.txt`, in a virtual environment:
 
@@ -44,8 +45,7 @@ usbipd attach --wsl --busid <BUSID>  # after each replug
 ## Building and flashing
 
 ```sh
-cmake --preset Debug
-cmake --build --preset Debug                          # firmware, appsetup and appboot .elf
+make debug                                            # firmware, appsetup and appboot .elf
 cmake --build --preset Debug --target flash           # bootloader and operational firmware
 cmake --build --preset Debug --target flash-appsetup  # setup firmware
 ```
@@ -67,6 +67,7 @@ public key `dev.pub`; its private key stays on the developer's computer, in
 
 ```sh
 external/venv/bin/python tools/fw_image.py keygen <private.pem> <public.pub>
+make release PUBLIC=dev.pub                           # the release build, in build/Release/
 external/venv/bin/python tools/fw_image.py sign build/Release/firmware-unsigned.bin \
     ~/.config/entrylens/dev-signing.pem firmware-signed.bin
 external/venv/bin/python tools/fw_image.py patch firmware-signed.bin full.patch
@@ -115,53 +116,60 @@ Erase it afterwards (`flash erase_address 0x08032000 8192`).
 
 ### Releasing
 
-A release goes to the server's download area, `/srv/entrylens/firmware/`, which the app reads
-(`android/DESIGN.md` Section 4.1). It is signed with the release key, whose public half is built
-into the pilot sensors' bootloaders. Once, make the key pair, keep the private key safe and
-backed up (without it no sensor accepts another release), and commit the public key:
+A release is built, signed and put into `../deploy/releases/firmware/` by `make publish`. The
+server's package takes it from there, and the app downloads it from the server (`android/DESIGN.md`
+Section 4.1).
+
+It is signed with the release key, whose public half is built into the firmware and the bootloader.
+Once, make the key pair, keep the private key safe and backed up (without it no sensor accepts
+another release), and commit the public key:
 
 ```sh
 external/venv/bin/python tools/fw_image.py keygen \
     ~/.config/entrylens/release-signing.pem release.pub
-cmake --preset Release -DFW_SIGNING_KEY=release.pub   # bootloaders for the sensors
 ```
 
 For each release:
 
 1. Change `VERSION` and commit it.
-2. Build the image from that commit, without a development or test build:
-   `cmake --preset Release -DDEVELOPMENT=OFF -DAPP_INJECT= -DFW_SIGNING_KEY=release.pub`,
-   then `cmake --build --preset Release`.
-3. Copy the download area's `firmware/` folder from the server, as the patch is made from the
-   previous release in it, to a folder outside the source tree (a folder inside would make later
-   builds `-dirty`), and release into it:
+2. Copy the previous release from the server, as the delta update is made from it (for the first
+   release, delete the local folder instead):
 
    ```sh
-   rsync -a --delete <server>:/srv/entrylens/firmware/ ~/entrylens-release/firmware/
-   external/venv/bin/python tools/fw_image.py release build/Release/firmware-unsigned.bin \
-       ~/entrylens-release/firmware --key ~/.config/entrylens/release-signing.pem \
-       --public release.pub
+   rsync -a --mkpath --delete <server>:/usr/share/entrylens/firmware/ ../deploy/releases/firmware/
    ```
-
-   It checks that the image was built with the public key, as the firmware checks the next
-   update with it, signs the image and checks the signature, writes the signed image
-   `entrylens-<version>.bin` (programmed in production), the full transfer, the patch from the
-   previous release and `index.json`, and deletes the previous release's files. It refuses a
-   version with `-dirty` or a commit suffix, a development or test build, the development key, a
-   version already released and a previous release signed with another key. `--development`
-   lifts the first three, for test releases; but a build with an injected fault (`APP_INJECT`) is
-   signed only with the development key, as every sensor would install it.
-4. Copy the folder back, putting the files in place together:
+3. Publish the release:
 
    ```sh
-   rsync -a --delete --delay-updates ~/entrylens-release/firmware/ \
-       <server>:/srv/entrylens/firmware/
+   make publish
    ```
-5. Before the staff update the sensors, update a bench sensor to the release with the app. Then
-   check that the release takes the next update, as one that cannot needs SWD on every sensor:
-   release a test build (with an uncommitted change, so `-dirty`) with `--development` into a
-   copy of the folder, put that copy on the server, update the bench sensor to it, and put the
-   release's folder back.
+
+   It builds everything in `build/Release/`, and resets the development and test options there;
+   `appboot.elf` is the bootloader for new sensors. Then it signs the image, checks the result,
+   replaces the previous release's files with these, and lists the updates in `index.json`:
+
+   | File                                    | Contents                                         |
+   |-----------------------------------------|--------------------------------------------------|
+   | `entrylens-<version>.bin`               | the signed image, programmed in production       |
+   | `entrylens-<version>.update`            | the full image, compressed, sent by the phone    |
+   | `entrylens-<previous>-<version>.update` | the delta from the previous release, sent by the phone |
+
+   It refuses a version that is not a release (with `-dirty` or a commit suffix) or already
+   published, the development key, and a previous release signed with another key.
+4. Test the release on a bench sensor, with the app and the development server (`make dev` in
+   `../server/`), which serves `../deploy/releases/`:
+   - update the sensor to the release;
+   - check that the release takes the next update, as one that cannot needs SWD on every sensor:
+     copy `../deploy/releases/`, change any source file, so that the version ends in `-dirty`, run
+     `make publish TEST=1 RELEASES=<copy>`, serve the copy (`make dev RELEASES=<copy>`), and update
+     the sensor to it.
+5. Build the server's package and install it ([deploy README](../deploy/README.md#release-process)).
+
+`make publish TEST=1` makes a release for tests only: it also accepts a version that is not a
+release, and the development key (`KEY=~/.config/entrylens/dev-signing.pem PUBLIC=dev.pub`). An
+image with an injected fault (`APP_INJECT`) can only be signed with the development key, as every
+sensor would install it.
+
 
 ## Tracker display
 
@@ -226,15 +234,15 @@ device's LoRaWAN key and the run's result; register only keys of passed boards.
 ## Tests
 
 ```sh
-Tests/host/run.sh
-python3 -m unittest discover -s Tests/host -p "test_*.py"
+make test
 ```
 
-`run.sh` needs the libraries a `cmake --preset` downloads. It tests the code that needs no hardware,
-and with the fakes in `Tests/host` the firmware update through the tag's mailbox, the uplink
-scheduling and the NOR records. The firmware update tests use the images and patches in
-`Tests/data`, signed with a test key; `Tests/host/make_fw_test_data.py` writes them again (run from
-this folder with the virtual environment's Python).
+It needs the libraries that the first build downloads, and the virtual environment. It tests the
+Python tools and, with `Tests/host/run.sh`, the code that needs no hardware; with the fakes in
+`Tests/host` also the firmware update through the tag's mailbox, the uplink scheduling and the NOR
+records. The firmware update tests use the images and patches in `Tests/data`, signed with a test
+key; `Tests/host/make_fw_test_data.py` writes them again (run from this folder with the virtual
+environment's Python).
 
 
 ## Source layout

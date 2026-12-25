@@ -26,8 +26,6 @@ LoRaWAN to a [ChirpStack](https://www.chirpstack.io/) network server. The Entryl
 them, calculates the occupancy of each room and shows it in a web interface. A maintenance
 Android app assigns each sensor to its doorway and updates its firmware over NFC.
 
-What an installation at a museum takes, step by step, is in [INSTALL.md](INSTALL.md).
-
 Commercial people counters mostly use stereo cameras or thermal sensors and claim 98 to 99 %
 accuracy, but cost ten times as much or more per doorway, often with a software subscription.
 Entrylens gives up a few percent of accuracy for a fraction of the cost, provided someone at the
@@ -115,17 +113,17 @@ database, running on Linux:
 - **Configuration**: rooms with thresholds and doorways with their sensor's DevEUI, edited by
   administrators.
 - **Sensor status**: fault, input voltage, firmware version, last passage and last report, with
-  faulty, silent, idle and low-voltage sensors highlighted.
+  faulty, silent, idle, low-voltage and outdated sensors highlighted.
 - **Live updates**: open pages update as reports arrive, over server-sent events.
 - **API**: lets other programs read the counts and set up rooms and doorways; JSON over HTTPS,
   described by OpenAPI.
 - **Security**: viewer and administrator roles, users managed from the command line, Argon2id
   passwords, login throttling with fail2ban.
-- **Deployment**: a `.deb` package for Ubuntu, everything else from standard Ubuntu packages; one
-  settings file, one database file; health checks; demo data.
+- **Deployment**: a `.deb` package for Debian, everything else from standard Debian packages; one
+  settings file, one database file; health checks.
 
-Installation and operation are described in [README.md](server/README.md), the requirements and
-architecture in [DESIGN.md](server/DESIGN.md).
+Operation is described in [README.md](server/README.md), the requirements and architecture in
+[DESIGN.md](server/DESIGN.md).
 
 The server runs behind an HTTP proxy such as [Caddy](https://caddyserver.com/), which adds HTTPS and
 serves the app and firmware downloads. The server receives the sensor reports through the HTTP
@@ -149,6 +147,21 @@ It needs a phone with NFC and Android 8.0 (2017) or newer, so an old phone is en
 
 Building is described in [README.md](android/README.md), the design in
 [DESIGN.md](android/DESIGN.md).
+
+## Deployment
+
+An installation needs a public Debian server, a LoRaWAN gateway with ChirpStack in the museum's
+network, a mailbox for the alarms, and a 5 V supply at each doorway:
+
+1. Build the sensors and set them up, with a few spares.
+2. Install the server, and add the rooms and doorways in its web interface.
+3. Set up the gateway, and register the sensors in its ChirpStack.
+4. Mount the sensors and assign each to its doorway with the Android app.
+5. Check the counts by walking through every doorway.
+
+The deployment steps, including the security hardening, are described in detail in
+[INSTALL.md](deploy/INSTALL.md). Building the server's package is described in
+[README.md](deploy/README.md).
 
 ## License
 

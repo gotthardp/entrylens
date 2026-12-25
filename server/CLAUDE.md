@@ -13,7 +13,9 @@ and development; the details are in the code.
   Every server call goes through the hooks in `src/api/queries.ts`, which own the query keys;
   `src/api/live.ts` follows the server's event stream. `src/site.ts` reads the site's name and
   version that the server fills into `index.html`.
-- `demo/` - SQL scripts with the demo data; `deploy/` - the `.deb` package.
+- `demo/` - SQL scripts with the demo data.
+- `../deploy/` - the `.deb` package (`make deb` there), which also contains the Android app and the
+  firmware.
 
 
 ## Commands
@@ -29,8 +31,7 @@ Run from `server/`; the [README](README.md#development) and `make help` list the
 
 ## Conventions
 
-- Keep the server simple: add only what the current work needs. What is still to be done is in the
-  top-level [PLAN.md](../PLAN.md); in reviews, do not report what it covers as a defect.
+- Keep the server simple: add only what the current work needs.
 - Terms: a sensor reports a **fault** (a fault code, 0 = none), never an "error"; a **failed**
   sensor reports a fault or no report within `no_report_hours` (also none, without a sensor); a room
   is **crowded** when its current occupancy exceeds its threshold; the pages are **Monitoring**

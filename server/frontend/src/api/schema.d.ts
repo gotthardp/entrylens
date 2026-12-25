@@ -367,6 +367,11 @@ export interface components {
             no_passage: boolean;
             /** @description No sensor report within the configured period, or none yet. */
             no_report: boolean;
+            /**
+             * @description The sensor reported another firmware version than the released one; `false` if either is
+             *     unknown.
+             */
+            outdated_firmware: boolean;
         };
         /** @description Error response body. */
         ErrorBody: {

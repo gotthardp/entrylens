@@ -1,0 +1,68 @@
+# Settings of the Entrylens server. Apply changes with: systemctl restart entrylens
+#
+# The values set here work as they are: review them, and change only what does not fit. A line that
+# starts with "#" and a key has no default: to use it, remove the "#" and fill in your value.
+
+# Name of the site, shown in the web interface as "Entrylens / Name".
+title = "Entrylens"
+
+# Address and port of the web interface: only for the reverse proxy (with HTTPS) on this host.
+listen = "127.0.0.1:8080"
+
+# SQLite database file.
+database = "/var/lib/entrylens/entrylens.db"
+
+# When the Configuration page highlights a doorway's sensor. Without a report for no_report_hours,
+# it also counts as failed, in the Monitoring warnings and the fault alarm.
+[monitoring]
+# Hours without a detected passage.
+no_passage_hours = 24
+# Hours without a sensor report.
+no_report_hours = 6
+# Lowest acceptable input voltage, in volts.
+min_voltage = 4.5
+
+# ChirpStack, which sends the sensor reports.
+[chirpstack]
+# TO FILL IN: the secret that ChirpStack sends with each report, in the header "Authorization:
+# Bearer <token>". Generate it with: openssl rand -hex 32
+# Without it, every sensor report is refused.
+#token = "<token>"
+# The only addresses ChirpStack may send from, e.g. ["192.0.2.10"]; empty for any.
+allow = []
+
+# The web interface: its cookie, the reverse proxy, and the login sessions.
+[http]
+# Send the session cookie over HTTPS only, and tell browsers to use HTTPS (HSTS). Turn it off
+# only without HTTPS, e.g. in a test without the proxy.
+secure_cookies = true
+# Address of the reverse proxy: only its X-Forwarded-For gives the client's address, for the
+# login throttling, the log and the ChirpStack allow list.
+trusted_proxy = "127.0.0.1"
+# Days after which an unused login session ends, and after which every session ends.
+session_idle_days = 14
+session_max_days = 90
+
+# The alarms: the occupancy alarm (a room over its threshold) and the fault alarm (a sensor with a
+# fault, without a report, or a doorway without a sensor). Each sends an e-mail when raised, none
+# when it clears.
+[alarm]
+# TO FILL IN, to get e-mails: who gets them, e.g. ["staff@museum.example"]. With recipients, "from"
+# and "link" are needed too.
+recipients = []
+# Sender of the e-mails.
+#from = "Entrylens <entrylens@museum.example>"
+# Address of the web interface, linked from the e-mails.
+#link = "https://entrylens.museum.example/"
+# The SMTP server: Postfix on this host. For another one, set smtp_tls to "starttls" (port 587) or
+# "tls" (465); "none" (25) is only for a server on this host or network.
+smtp_server = "127.0.0.1"
+smtp_tls = "none"
+# Another port than that of smtp_tls, and the login, if the SMTP server needs them.
+#smtp_port = 2525
+#smtp_user = "<user>"
+#smtp_password = "<password>"
+# Minutes for which every room must stay at or below its threshold, and every sensor report
+# without a fault, before the respective alarm clears.
+occupancy_clear_minutes = 60
+fault_clear_minutes = 60

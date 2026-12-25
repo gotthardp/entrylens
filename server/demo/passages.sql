@@ -111,12 +111,14 @@ ON CONFLICT (doorway, interval_end) DO UPDATE SET inbound = inbound + excluded.i
 -- The sensors' last reports. They report also without traffic, so the last report is now, except
 -- that of the doorway from C into B, silent for two days and without passages. The sensor of the
 -- doorway into C reports a fault, that of the doorway into B a low input voltage. All run the
--- same firmware.
+-- same firmware (`make demo` makes it the released one), except that of the doorway from A into B,
+-- missed in the last update.
 UPDATE doorways SET voltage_mv = 4950, last_report = unixepoch() / 300 * 300, firmware = '1.0.0';
 UPDATE doorways SET last_report = unixepoch() / 300 * 300 - 2 * 86400
 WHERE id NOT IN (SELECT id FROM demo_doorway);
 UPDATE doorways SET fault = 1 WHERE id = (SELECT id FROM demo_doorway WHERE name = 'C');
 UPDATE doorways SET voltage_mv = 4300 WHERE id = (SELECT id FROM demo_doorway WHERE name = 'B');
+UPDATE doorways SET firmware = '0.9.0' WHERE id = (SELECT id FROM demo_doorway WHERE name = 'AB');
 
 -- Their session: each sensor joined 400 days ago and has reported every 5 minutes since, so its
 -- frame number counts the reports and its totals are the sums of its passages.

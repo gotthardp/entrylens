@@ -1,5 +1,5 @@
-# The reverse proxy of `make dev`: like the one in operation (README.md "Installation"), but over
-# plain HTTP, and with the downloads from the folder DOWNLOADS.
+# The reverse proxy of `make dev`: like the one in operation (../deploy/INSTALL.md Section 2.4), but
+# over plain HTTP, and with the downloads from the folder RELEASES.
 {
 	# Leaves the admin port to an installed Caddy service
 	admin off
@@ -14,9 +14,7 @@
 http://:8080 {
 	@downloads path /app/* /firmware/*
 	handle @downloads {
-		root * {$DOWNLOADS}
-		header Content-Disposition attachment
-		header X-Content-Type-Options nosniff
+		root * {$RELEASES}
 		file_server
 	}
 	handle {

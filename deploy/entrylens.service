@@ -10,7 +10,9 @@ User=entrylens
 Group=entrylens
 Environment=RUST_LOG=info
 StateDirectory=entrylens
+StateDirectoryMode=0750
 Restart=on-failure
+RestartSec=5
 
 # Hardening
 CapabilityBoundingSet=
@@ -26,6 +28,7 @@ ProtectHostname=yes
 ProtectKernelLogs=yes
 ProtectKernelModules=yes
 ProtectKernelTunables=yes
+ProtectProc=invisible
 ProtectSystem=strict
 RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
 RestrictNamespaces=yes

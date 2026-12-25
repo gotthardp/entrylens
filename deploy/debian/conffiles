@@ -1,0 +1,3 @@
+/etc/entrylens.toml
+/etc/fail2ban/filter.d/entrylens.conf
+/etc/fail2ban/jail.d/entrylens.conf

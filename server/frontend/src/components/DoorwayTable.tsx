@@ -103,8 +103,15 @@ export default function DoorwayTable() {
         },
         {
           title: "Firmware",
-          dataIndex: "firmware",
+          key: "firmware",
           sorter: byText((d) => d.firmware),
+          render: (_, d) =>
+            d.firmware != null &&
+            status(
+              d.firmware,
+              d.outdated_firmware,
+              "Outdated, update it with the Android app",
+            ),
         },
         {
           title: "Last passage",

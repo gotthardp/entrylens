@@ -10,20 +10,25 @@
   fw_image.py check IMAGE [--public PUBLIC_KEY] checks the hash, and the signature with a key
   fw_image.py keygen PRIVATE_KEY PUBLIC_KEY     new key pair: private key PEM (mode 0600),
                                                 public key as 64 hex digits
-  fw_image.py release IMAGE DIR --key PRIVATE_KEY --public PUBLIC_KEY [--development]
-      releases the unsigned Release image into DIR, a copy of the download area's firmware/
+  fw_image.py publish IMAGE DIR --key PRIVATE_KEY --public PUBLIC_KEY [--test]
+      publishes the unsigned Release image as a release in DIR, a copy of the server's firmware/
       folder (android/DESIGN.md Section 4.1): signs it, checks the signature with the public key
       the bootloaders are built with, writes the signed image entrylens-<v>.bin (for production
-      over SWD), the full transfer entrylens-<v>.patch and the patch from the previous release
-      entrylens-<prev>-<v>.patch, then index.json, and deletes the previous release's files.
+      over SWD), the full transfer entrylens-<v>.update and the patch from the previous release
+      entrylens-<prev>-<v>.update, then index.json, and deletes the previous release's files.
       Refuses an image that would check the next update with another key, a previous release
-      signed with another key, and unless --development (e.g. for a bench test) a development or
-      test build, a version that is not a release (DESIGN.md Section 4.3) and the development key.
+      signed with another key, and unless --test (a release for tests only) a development
+      or test build, a version that is not a release (DESIGN.md Section 4.3) and the development
+      key.
+  fw_image.py install DIR TARGET [--test]
+      copies the release in DIR for download into TARGET, in the server's package: index.json and
+      the patches it lists, after a check of their sha256 (standard library only). Refuses a
+      version that is not a release, unless --test.
 
-sign and release refuse a test build with an injected fault (APP_INJECT) with any key but the
-development key, also with --development.
+sign and publish refuse a test build with an injected fault (APP_INJECT) with any key but the
+development key, also with --test.
 
-sign, patch, check with a key, keygen and release need `pip install -r tools/requirements.txt`.
+sign, patch, check with a key, keygen and publish need `pip install -r tools/requirements.txt`.
 """
 import argparse
 import hashlib
@@ -43,6 +48,8 @@ SLOT_SIZE = 212 * 1024
 HEATSHRINK_WINDOW_SZ2 = 8
 HEATSHRINK_LOOKAHEAD_SZ2 = 7
 DETOOLS_VERSION = "0.53.1"  # the C decoder's release (cmake/external.cmake), as requirements.txt
+# Without "-dirty" or a commit suffix (cmake/version.cmake)
+RELEASE_VERSION = r"[0-9A-Za-z.]+"
 FIRMWARE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEV_PUBLIC_KEY = os.path.join(FIRMWARE_DIR, "dev.pub")
 
@@ -152,7 +159,7 @@ def public_bytes(public_key):
     return public_key.public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
 
 
-def release(unsigned, directory, private_key, public_key, development=False):
+def publish(unsigned, directory, private_key, public_key, test=False):
     """Writes the release of the unsigned image into directory; returns the lines to print."""
     import detools
     if detools.__version__ != DETOOLS_VERSION:
@@ -163,10 +170,10 @@ def release(unsigned, directory, private_key, public_key, development=False):
     if public_bytes(public_key) not in binary:
         raise ValueError("the image checks updates with another key than the public key: build "
                          "it with -DFW_SIGNING_KEY=<the public key>")
-    if not development:
+    if not test:
         if is_development_key(public_key):
             raise ValueError("the development key is for tests only: use the release key")
-        if not re.fullmatch(r"[0-9A-Za-z.]+", version):
+        if not re.fullmatch(RELEASE_VERSION, version):
             raise ValueError(f"version {version} is not a release: commit a changed VERSION and "
                              "build from that commit, without other changes")
         for mark in DEVELOPMENT_MARKS:
@@ -183,7 +190,7 @@ def release(unsigned, directory, private_key, public_key, development=False):
         with open(index_path, encoding="utf-8") as f:
             previous = json.load(f)
         if previous["version"] == version:
-            raise ValueError(f"{version} is already released in {directory}")
+            raise ValueError(f"{version} is already published in {directory}")
         # The previous image, from its full transfer: a patch from an empty image
         full = read_file(os.path.join(directory, previous["full"]["file"]))
         if hashlib.sha256(full).hexdigest() != previous["full"]["sha256"]:
@@ -198,11 +205,11 @@ def release(unsigned, directory, private_key, public_key, development=False):
                              "sensors would refuse this release") from None
 
     files = {f"entrylens-{version}.bin": signed}
-    full_name = f"entrylens-{version}.patch"
+    full_name = f"entrylens-{version}.update"
     files[full_name] = make_patch(b"", signed)
     index = {"version": version, "full": file_entry(full_name, files[full_name]), "patches": []}
     if previous is not None:
-        name = f"entrylens-{previous['version']}-{version}.patch"
+        name = f"entrylens-{previous['version']}-{version}.update"
         files[name] = make_patch(previous_image, signed)
         if apply_patch(previous_image, files[name]) != signed:
             raise ValueError("the patch from the previous release does not give the image")
@@ -217,14 +224,36 @@ def release(unsigned, directory, private_key, public_key, development=False):
     write_file(index_path, (json.dumps(index, indent=2) + "\n").encode("utf-8"))
     removed = []
     for name in sorted(os.listdir(directory)):
-        if re.fullmatch(r"entrylens-.*\.(bin|patch)", name) and name not in files:
+        if re.fullmatch(r"entrylens-.*\.(bin|update)", name) and name not in files:
             os.remove(os.path.join(directory, name))
             removed.append(name)
 
-    lines = [f"released {version} into {directory}"]
+    lines = [f"published {version} into {directory}"]
     lines += [f"  {name}: {len(data)} B" for name, data in files.items()]
     lines += [f"  removed {name}" for name in removed]
     return lines
+
+
+def install(directory, target, test=False):
+    """Copies the release in directory into target; returns the lines to print."""
+    index_json = read_file(os.path.join(directory, "index.json"))
+    index = json.loads(index_json)
+    if not test and not re.fullmatch(RELEASE_VERSION, index["version"]):
+        raise ValueError(f"version {index['version']} is not a release")
+    files = {}
+    for entry in [index["full"], *index["patches"]]:
+        name = entry["file"]
+        if os.path.basename(name) != name:
+            raise ValueError(f"{name} is not a file name")
+        files[name] = read_file(os.path.join(directory, name))
+        if hashlib.sha256(files[name]).hexdigest() != entry["sha256"]:
+            raise ValueError(f"{name} does not match index.json")
+    os.umask(0o022)
+    os.makedirs(target, exist_ok=True)
+    for name, data in files.items():
+        write_file(os.path.join(target, name), data)
+    write_file(os.path.join(target, "index.json"), index_json)
+    return [f"firmware {index['version']}"]
 
 
 def write_file(path, data, mode=0o644):
@@ -261,12 +290,16 @@ def main():
     p = sub.add_parser("keygen")
     p.add_argument("private_key")
     p.add_argument("public_key")
-    p = sub.add_parser("release")
+    p = sub.add_parser("publish")
     p.add_argument("image")
     p.add_argument("directory")
     p.add_argument("--key", required=True)
     p.add_argument("--public", required=True)
-    p.add_argument("--development", action="store_true")
+    p.add_argument("--test", action="store_true")
+    p = sub.add_parser("install")
+    p.add_argument("directory")
+    p.add_argument("target")
+    p.add_argument("--test", action="store_true")
     args = parser.parse_args()
 
     try:
@@ -303,10 +336,13 @@ def main():
                                                    serialization.PublicFormat.Raw)
             write_file(args.private_key, pem, 0o600)
             write_file(args.public_key, (public.hex() + "\n").encode("ascii"))
-        elif args.command == "release":
-            for line in release(read_file(args.image), args.directory,
+        elif args.command == "publish":
+            for line in publish(read_file(args.image), args.directory,
                                 load_private_key(args.key), load_public_key(args.public),
-                                args.development):
+                                args.test):
+                print(line)
+        elif args.command == "install":
+            for line in install(args.directory, args.target, args.test):
                 print(line)
     except Exception as e:  # pylint: disable=broad-except
         print(f"fw_image.py {args.command}: {e}", file=sys.stderr)

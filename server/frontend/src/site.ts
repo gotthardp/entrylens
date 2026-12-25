@@ -12,7 +12,7 @@ export const siteName = (() => {
   return name === "%ENTRYLENS_TITLE%" || name === "Entrylens" ? "" : name;
 })();
 
-/** The title of the browser's tab and of the pages: "Entrylens Site name". */
-export const siteTitle = `Entrylens ${siteName}`.trim();
+/** The title of the browser's tab and of the pages: "Entrylens / Site name". */
+export const siteTitle = siteName ? `Entrylens / ${siteName}` : "Entrylens";
 
 document.title = siteTitle;

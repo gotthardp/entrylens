@@ -184,7 +184,7 @@ distance in front of the VL53L8CX.
 3. If the LED shows pass: set option bytes nSWBOOT0 = 0, nBOOT0 = 1 (hardware Section 4.3), erase
    fully, program the bootloader and the signed release image and set read-out protection
    level 1. Otherwise the board goes to repair; its log names the failed steps.
-4. Register the device on the network server from the key database (`../INSTALL.md`) and check
+4. Register the device on the network server from the key database (`../deploy/INSTALL.md`) and check
    that it joins, which covers the radio and antenna path.
 
 The NFC antenna is not tested in production: step 7 checks the tag contents over I2C only.
@@ -453,7 +453,7 @@ so the vector table is at 0x0800A200. Little-endian:
 
 The build writes the header unsigned. The bootloader starts such an image from the application slot,
 so a development build runs when flashed over SWD, but installs only a signed image from the staging
-area. The release tool (`fw_image.py release`, README) signs with the developer's key, which stays
+area. The release tool (`fw_image.py publish`, README) signs with the developer's key, which stays
 on the developer's computer; the bootloader and the firmware hold the public key and check the
 signature with Monocypher's Ed25519 option, which matches the Python `cryptography` package the tool
 signs with. The build takes the public key from the file named by the CMake option `FW_SIGNING_KEY`,

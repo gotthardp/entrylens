@@ -133,14 +133,6 @@ export default function DoorwayForm(props: {
               <Input placeholder="e.g. AC1F09FFFE0A0001" />
             </Form.Item>
             <Form.Item
-              name="inside_room"
-              label="Inside room"
-              extra="The room the sensor is mounted in."
-              rules={[{ required: true }]}
-            >
-              <Select options={roomOptions} disabled={fixed} />
-            </Form.Item>
-            <Form.Item
               name="outside_room"
               label="Outside room"
               extra="Empty for the outside corridor."
@@ -158,6 +150,14 @@ export default function DoorwayForm(props: {
               ]}
             >
               <Select options={roomOptions} allowClear disabled={fixed} />
+            </Form.Item>
+            <Form.Item
+              name="inside_room"
+              label="Inside room"
+              extra="The room the sensor is mounted in."
+              rules={[{ required: true }]}
+            >
+              <Select options={roomOptions} disabled={fixed} />
             </Form.Item>
             <Form.Item
               name="note"
