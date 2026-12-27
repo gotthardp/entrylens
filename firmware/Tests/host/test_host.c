@@ -170,7 +170,7 @@ static void TestNfcTag(void)
   CHECK(!NfcTag_FindRecord(tag, len, "Firm", NFC_FIRMWARE_LEN, &offset)); /* "Firm" + space */
   CHECK(!NfcTag_FindRecord(tag, len - 20U, NFC_BOOTLOADER_PREFIX, NFC_BOOTLOADER_LEN, &offset));
 
-  /* The first boards' tags: only the TR005 record */
+  /* A tag that has lost the version records, which the firmware then repairs */
   one[0] = tr005;
   len = NfcTag_Build(one, 1U, 512U, tag, sizeof(tag));
   CHECK(!NfcTag_FindRecord(tag, len, NFC_FIRMWARE_PREFIX, NFC_FIRMWARE_LEN, &offset));
@@ -280,13 +280,39 @@ static void TestTracker(void)
   CHECK((in == 2U) && (out == 0U));
 }
 
-#define STILL_FRAMES 900U /* BG_STILL_FRAMES: learning closer after 1 min of a still scene */
+#define STILL_FRAMES    900U  /* BG_STILL_FRAMES: a still image is the background after 1 min */
+#define OBSTACLE_FRAMES 4500U /* BG_OBSTACLE_FRAMES: an obstacle is reported after 5 min */
+#define CLEAR_FRAMES    30U   /* BG_CLEAR_FRAMES: the image is clear after 2 s */
+#define SETTLE_FRAMES   20U   /* more than BG_AVERAGE: a changed zone is calm again */
 #define BOX_MM       1000 /* a box in rows 0-2, columns 5-7, away from the walkers' row 6 */
 #define BOX_ZONE     14U  /* row 1, column 6 */
 
 static bool InBox(uint32_t z)
 {
   return ((z / 8U) <= 2U) && ((z % 8U) >= 5U);
+}
+
+static int32_t floor_shift_mm; /* Scene(): everything is this much closer */
+static bool noisy;    /* Scene(): the readings have the sensor's noise */
+static bool flickers; /* Scene(): the box shows in about a third of the readings */
+
+static uint32_t Random(uint32_t below)
+{
+  static uint32_t state = 1U;
+
+  state = (state * 1103515245U) + 12345U;
+  return (state >> 16) % below;
+}
+
+/* As measured at 2.4 m: a standard deviation of about 12 mm, and in every eighth zone of 25 mm, up
+ * to 75 mm */
+static int16_t Noise(uint32_t z)
+{
+  uint32_t n = ((z % 9U) == 0U) ? 51U : 25U;
+
+  return noisy ? (int16_t)((int32_t)(Random(n) + Random(n) + Random(n)) -
+                           (int32_t)((3U * (n - 1U)) / 2U))
+               : 0;
 }
 
 /* Runs frames of moving walkers (each shown while on or near the grid) and, with box, the box;
@@ -314,11 +340,16 @@ static uint32_t Scene(Walker_t *w, uint32_t n, bool box, uint32_t frames, uint32
     WalkerFrame(shown, n_shown, &frame);
     for (uint32_t z = 0U; (z < TOF_ZONES) && box; z++)
     {
-      if (InBox(z) && (frame.distance_mm[z][0] > (FLOOR_MM - BOX_MM)))
+      if (InBox(z) && (!flickers || (Random(3U) == 0U)) &&
+          (frame.distance_mm[z][0] > (FLOOR_MM - BOX_MM)))
       {
         frame.targets[z] = 1U; /* the box fills the zone */
         frame.distance_mm[z][0] = FLOOR_MM - BOX_MM;
       }
+    }
+    for (uint32_t z = 0U; z < TOF_ZONES; z++)
+    {
+      frame.distance_mm[z][0] = (int16_t)(frame.distance_mm[z][0] - floor_shift_mm + Noise(z));
     }
     frame_no++;
     if ((spike_every != 0U) && ((frame_no % spike_every) == 0U))
@@ -342,65 +373,249 @@ static bool NoTracks(void)
   return true;
 }
 
-/* Background re-learning (TRACKER.md Section 4.1) */
-static void TestRelearning(void)
+static bool Near(int32_t background_mm, int32_t expected_mm)
 {
-  Walker_t past[] = {{6.0f, -2.5f, 0.3f, 0.0f}};
-  uint32_t passages;
+  return abs(background_mm - expected_mm) <= 30;
+}
 
-  /* A box placed in view is learnt after the still time, and forgotten within 1 s of its
-   * removal while someone walks past */
-  Tracker_Init();
-  passages = Scene(NULL, 0U, false, 30U, 0U);
-  passages += Scene(NULL, 0U, true, STILL_FRAMES - 10U, 0U);
-  CHECK(Tracker_BackgroundMm(BOX_ZONE) == FLOOR_MM);
-  CHECK(!NoTracks());
-  passages += Scene(NULL, 0U, true, 20U, 0U);
-  CHECK(Tracker_BackgroundMm(BOX_ZONE) == (FLOOR_MM - BOX_MM));
-  passages += Scene(NULL, 0U, true, 10U, 0U);
-  CHECK(NoTracks());
-  passages += Scene(past, 1U, false, 16U, 0U);
-  CHECK(Tracker_BackgroundMm(BOX_ZONE) == FLOOR_MM);
-  passages += Scene(past, 1U, false, 50U, 0U);
-  CHECK(passages == 1U); /* the passer-by only */
+/* A person standing and swaying, for the given number of frames; returns the passages */
+static uint32_t Stand(uint32_t frames)
+{
+  uint32_t passages = 0U;
 
-  /* Something in view at power-up is cleared within 1 s of its leaving */
-  Tracker_Init();
-  passages = Scene(NULL, 0U, true, 5U, 0U);
-  CHECK(Tracker_BackgroundMm(BOX_ZONE) == (FLOOR_MM - BOX_MM));
-  passages += Scene(NULL, 0U, false, 16U, 0U);
-  CHECK(Tracker_BackgroundMm(BOX_ZONE) == FLOOR_MM);
-  CHECK(passages == 0U);
-
-  /* A person standing and swaying is never learnt */
-  Tracker_Init();
-  passages = Scene(NULL, 0U, false, 30U, 0U);
-  for (uint32_t f = 0U; f < (3U * STILL_FRAMES); f++)
+  for (uint32_t f = 0U; f < frames; f++)
   {
     Walker_t standing = {3.5f + (0.1f * sinf((float)f * 0.09f)),
                          4.5f + (0.2f * sinf((float)f * 0.14f)), 0.0f, 0.0f};
 
     passages += Scene(&standing, 1U, false, 1U, 0U);
   }
-  CHECK(Tracker_BackgroundMm(28U) > (FLOOR_MM - 100));
-  CHECK(!NoTracks());
+  return passages;
+}
+
+/* Until the image has been still for 1 min; noise may restart the minute, up to 4 times */
+static uint32_t SceneStill(bool box, uint32_t spike_every)
+{
+  uint32_t passages = Scene(NULL, 0U, box, STILL_FRAMES + SETTLE_FRAMES, spike_every);
+
+  for (uint32_t f = 0U; noisy && (f < (4U * STILL_FRAMES)) &&
+                        (Tracker_StillFrames() < STILL_FRAMES); f++)
+  {
+    passages += Scene(NULL, 0U, box, 1U, spike_every);
+  }
+  return passages;
+}
+
+/* The empty view until it is clear: after 2 s, with noise within 20 s */
+static uint32_t SceneClear(void)
+{
+  uint32_t passages = Scene(NULL, 0U, false, CLEAR_FRAMES + 10U, 0U);
+
+  for (uint32_t f = 0U; noisy && (f < (10U * CLEAR_FRAMES)) && Tracker_Obstacle(); f++)
+  {
+    passages += Scene(NULL, 0U, false, 1U, 0U);
+  }
+  return passages;
+}
+
+/* A track starts in the half it is in, and changes it only beyond the margin around the midline
+ * (TRACKER.md Section 7) */
+static void TestMidline(void)
+{
+  static const float y[] = {3.3f, 4.2f, 4.8f, 2.8f, 2.2f};
+  static const bool inner[] = {false, false, true, true, false};
+  Walker_t standing = {3.5f, 3.7f, 0.0f, 0.0f};
+
+  Tracker_Init();
+  Scene(NULL, 0U, false, 30U, 0U);
+  Scene(&standing, 1U, false, 5U, 0U);
+  CHECK(Tracker_Track(0U)->active && Tracker_Track(0U)->last_inner);
+
+  Tracker_Init();
+  Scene(NULL, 0U, false, 30U, 0U);
+  for (uint32_t i = 0U; i < 5U; i++)
+  {
+    standing.y = y[i];
+    Scene(&standing, 1U, false, 5U, 0U);
+    CHECK(Tracker_Track(0U)->active && (Tracker_Track(0U)->last_inner == inner[i]));
+  }
+}
+
+/* Two persons shoulder to shoulder with a bump between them, such as a bag, stay two (TRACKER.md
+ * Section 5, step 4) */
+static void TestShoulderToShoulder(void)
+{
+  static const int16_t height_mm[8] = {1400, 1700, 1400, 1480, 1480, 1400, 1700, 1400}; /* by row */
+  uint32_t n_tracks = 0U;
+
+  Tracker_Init();
+  Scene(NULL, 0U, false, 30U, 0U);
+  for (uint32_t f = 0U; f < 5U; f++)
+  {
+    TofFrame_t frame;
+    TrackerEvent_t events[TRACKER_MAX_TRACKS];
+
+    WalkerFrame(NULL, 0U, &frame);
+    for (uint32_t z = 0U; z < TOF_ZONES; z++)
+    {
+      if (((z % 8U) == 3U) || ((z % 8U) == 4U))
+      {
+        frame.distance_mm[z][0] = (int16_t)(FLOOR_MM - height_mm[z / 8U]);
+      }
+    }
+    Tracker_Process(&frame, events, TRACKER_MAX_TRACKS, NULL);
+  }
+  for (uint32_t t = 0U; t < TRACKER_MAX_TRACKS; t++)
+  {
+    n_tracks += Tracker_Track(t)->active ? 1U : 0U;
+  }
+  CHECK(n_tracks == 2U);
+}
+
+/* Background (TRACKER.md Section 4.1), without and with the sensor's noise */
+/* Zones without a valid reading are blind, also with a target of another status */
+static void TestBlindZones(void)
+{
+  TofFrame_t frame;
+  TrackerEvent_t events[TRACKER_MAX_TRACKS];
+  TrackerDiag_t diag;
+
+  Tracker_Init();
+  WalkerFrame(NULL, 0U, &frame);
+  Tracker_Process(&frame, events, TRACKER_MAX_TRACKS, NULL);
+  CHECK(Tracker_BlindZones() == 0U);
+  frame.targets[3] = 0U;
+  frame.status[40][0] = 6U;
+  Tracker_Process(&frame, events, TRACKER_MAX_TRACKS, &diag);
+  CHECK(Tracker_BlindZones() == ((1ULL << 3) | (1ULL << 40)));
+  for (uint32_t z = 0U; z < TOF_ZONES; z++)
+  {
+    CHECK(diag.height_mm[z] == (((z == 3U) || (z == 40U)) ? TRACKER_HEIGHT_BLIND : 0));
+  }
+  memset(frame.targets, 0, sizeof(frame.targets));
+  Tracker_Process(&frame, events, TRACKER_MAX_TRACKS, NULL);
+  CHECK(Tracker_BlindZones() == UINT64_MAX);
+  CHECK(Near(Tracker_BackgroundMm(3U), FLOOR_MM));
+}
+
+static void TestBackground(void)
+{
+  Walker_t past[] = {{6.0f, -2.5f, 0.3f, 0.0f}};
+  uint32_t passages;
+
+  /* A box put down is learnt after a still minute, and forgotten within about 1 s of its removal
+   * while someone walks past */
+  Tracker_Init();
+  passages = Scene(NULL, 0U, false, 30U, 0U);
+  passages += Scene(NULL, 0U, true, STILL_FRAMES - 10U, 0U);
+  CHECK(Near(Tracker_BackgroundMm(BOX_ZONE), FLOOR_MM) || noisy);
+  CHECK(!NoTracks()); /* also when noise splits the flat box into several peaks */
+  passages += SceneStill(true, 0U);
+  CHECK(Near(Tracker_BackgroundMm(BOX_ZONE), FLOOR_MM - BOX_MM));
+  passages += Scene(NULL, 0U, true, 10U, 0U);
+  CHECK(NoTracks());
+  passages += Scene(past, 1U, false, 16U, 0U);
+  CHECK(Near(Tracker_BackgroundMm(BOX_ZONE), FLOOR_MM));
+  passages += Scene(past, 1U, false, 50U, 0U);
+  passages += SceneClear();
+  CHECK(passages == 1U); /* the passer-by only */
+  CHECK(!Tracker_Obstacle());
+
+  /* Something in view at power-up is cleared within about 1 s of its leaving */
+  Tracker_Init();
+  passages = Scene(NULL, 0U, true, 5U, 0U);
+  passages += Scene(NULL, 0U, false, 16U, 0U);
+  CHECK(Near(Tracker_BackgroundMm(BOX_ZONE), FLOOR_MM));
   CHECK(passages == 0U);
 
-  /* A passer-by restarts the still period; one noisy frame does not */
+  /* A first reading that is off does not keep the empty view from being clear */
+  Tracker_Init();
+  floor_shift_mm = -100;
+  Scene(NULL, 0U, false, 1U, 0U);
+  floor_shift_mm = 0;
+  Scene(NULL, 0U, false, SETTLE_FRAMES, 0U);
+  CHECK(Near(Tracker_BackgroundMm(BOX_ZONE), FLOOR_MM));
+  Scene(NULL, 0U, false, CLEAR_FRAMES + 10U, 0U);
+  CHECK((Tracker_ObstacleFrames() == 0U) || noisy);
+
+  /* A person standing is not learnt, but reported after 5 min, until the image is clear */
+  Tracker_Init();
+  SceneStill(false, 0U);
+  Scene(NULL, 0U, false, 10U * CLEAR_FRAMES, 0U);
+  passages = Stand(OBSTACLE_FRAMES - (2U * CLEAR_FRAMES));
+  CHECK(Tracker_BackgroundMm(28U) > (FLOOR_MM - 100));
+  CHECK(!NoTracks());
+  CHECK(!Tracker_Obstacle());
+  passages += Stand(4U * CLEAR_FRAMES);
+  CHECK(Tracker_Obstacle());
+  CHECK(Tracker_ObstacleFrames() == OBSTACLE_FRAMES);
+  passages += SceneClear();
+  CHECK(!Tracker_Obstacle());
+  CHECK((Tracker_ObstacleFrames() == 0U) || noisy);
+  CHECK(passages == 0U);
+
+  /* A passer-by restarts the still minute; one stray reading does not */
   Tracker_Init();
   past[0].y = -2.5f;
   passages = Scene(NULL, 0U, false, 30U, 0U);
   passages += Scene(NULL, 0U, true, 500U, 0U);
   passages += Scene(past, 1U, true, 60U, 0U);
   passages += Scene(NULL, 0U, true, STILL_FRAMES - 100U, 0U);
-  CHECK(Tracker_BackgroundMm(BOX_ZONE) == FLOOR_MM);
-  passages += Scene(NULL, 0U, true, 200U, 0U);
-  CHECK(Tracker_BackgroundMm(BOX_ZONE) == (FLOOR_MM - BOX_MM));
+  CHECK(Tracker_BackgroundMm(BOX_ZONE) > (FLOOR_MM - 100));
+  passages += noisy ? SceneStill(true, 0U) : Scene(NULL, 0U, true, 200U, 0U);
+  CHECK(Near(Tracker_BackgroundMm(BOX_ZONE), FLOOR_MM - BOX_MM));
   CHECK(passages == 1U);
   Tracker_Init();
   Scene(NULL, 0U, false, 30U, 0U);
-  Scene(NULL, 0U, true, STILL_FRAMES + 10U, 97U);
-  CHECK(Tracker_BackgroundMm(BOX_ZONE) == (FLOOR_MM - BOX_MM));
+  SceneStill(true, 97U);
+  CHECK(Near(Tracker_BackgroundMm(BOX_ZONE), FLOOR_MM - BOX_MM));
+
+  /* A flickering box is never learnt, but reported after 5 min, until it is gone */
+  Tracker_Init();
+  SceneStill(false, 0U);
+  Scene(NULL, 0U, false, 10U * CLEAR_FRAMES, 0U);
+  flickers = true;
+  Scene(NULL, 0U, true, OBSTACLE_FRAMES - 10U, 0U);
+  CHECK(Tracker_StillFrames() < 30U);
+  Scene(NULL, 0U, true, 60U, 0U);
+  CHECK(Tracker_Obstacle());
+  CHECK(Near(Tracker_BackgroundMm(BOX_ZONE), FLOOR_MM));
+  flickers = false;
+  SceneClear();
+  CHECK(!Tracker_Obstacle());
+
+  /* After the still minute the background follows the image, here a floor that comes 1 mm closer
+   * per second, but not a passer-by */
+  Tracker_Init();
+  SceneStill(false, 0U);
+  for (floor_shift_mm = 0; floor_shift_mm < 60; floor_shift_mm++)
+  {
+    Scene(NULL, 0U, false, 15U, 0U);
+  }
+  CHECK((Tracker_StillFrames() == STILL_FRAMES) || noisy);
+  if (noisy)
+  {
+    SceneStill(false, 0U);
+  }
+  CHECK(Near(Tracker_BackgroundMm(BOX_ZONE), FLOOR_MM - 60));
+  past[0].y = -2.5f;
+  for (uint32_t f = 0U; f < 60U; f++)
+  {
+    Scene(past, 1U, false, 1U, 0U);
+    for (uint32_t z = 0U; z < TOF_ZONES; z++)
+    {
+      CHECK(Near(Tracker_BackgroundMm(z), FLOOR_MM - 60));
+    }
+  }
+  CHECK(Tracker_StillFrames() < 60U);
+  floor_shift_mm = 0;
+
+  /* A restart of ranging keeps the background and the report, and restarts the minute */
+  Tracker_Init();
+  Scene(NULL, 0U, false, STILL_FRAMES - 10U, 0U);
+  Tracker_ClearTracks();
+  CHECK(Tracker_StillFrames() == 0U);
+  CHECK(Tracker_BackgroundMm(BOX_ZONE) > (FLOOR_MM - 100));
 }
 
 int main(int argc, char **argv)
@@ -411,7 +626,13 @@ int main(int argc, char **argv)
   TestNfcTag();
   TestDamagedNfcTag();
   TestTracker();
-  TestRelearning();
+  TestMidline();
+  TestShoulderToShoulder();
+  TestBlindZones();
+  noisy = false;
+  TestBackground();
+  noisy = true;
+  TestBackground();
   TestNorRecord();
   TestFwUpdate();
   TestUplink();

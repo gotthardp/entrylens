@@ -9,15 +9,15 @@
 #include "tracker.h"
 
 #include <math.h>
-#include <stdlib.h>
 #include <string.h>
 
 /* Configuration parameters (TRACKER.md) */
-#define BG_ALPHA           0.05f
-#define BG_STABLE_MM       100.0f
-#define BG_STEADY_MM       40         /* re-learning: band above the sensor's noise [mm] */
-#define BG_FARTHER_FRAMES  15U        /* learning farther: 1 s */
-#define BG_STILL_FRAMES    900U       /* learning closer: 1 min of a still scene */
+#define BG_AVERAGE         15U        /* readings in a zone's moving average: 1 s */
+#define BG_NOISE_MM        75         /* noise interval, to either side of its mid-point [mm] */
+#define BG_FARTHER_FRAMES  BG_AVERAGE /* farther readings before they are the background: 1 s */
+#define BG_STILL_FRAMES    900U       /* image still before the background follows it: 1 min */
+#define BG_CLEAR_FRAMES    30U        /* zones at their background before the image is clear: 2 s */
+#define BG_OBSTACLE_FRAMES 4500U      /* image not clear before an obstacle is reported: 5 min */
 #define MIN_PERSON_HEIGHT  500.0f       /* filtering threshold [mm] */
 #define MIN_PROMINENCE     150.0f       /* minimum size of a human head [mm] */
 #define MIN_COMPONENT_SIZE 4U           /* zones of one person, at least */
@@ -28,7 +28,8 @@
  * doorway test. */
 #define INWARD_AT_HIGH_COLUMNS 1
 #define GRID_SIZE              8U
-#define MID_Y                  (GRID_SIZE / 2.0f)
+#define MID_Y                  ((GRID_SIZE - 1U) / 2.0f) /* zone centres are 0 to 7 */
+#define MARGIN_Y               1.0f /* to either side of MID_Y: a track there keeps its half */
 
 #define MAX_PAIRS 64U /* distinct saddle pairs per frame; random noise frames need < 32 */
 #define NO_ROOT   0xFFU
@@ -62,12 +63,17 @@ typedef struct
   /* Kept between frames */
   float background_mm[TOF_ZONES];
   bool bg_initialized[TOF_ZONES];
-  int16_t far_mm[TOF_ZONES];      /* learning farther: candidate reading */
-  uint8_t far_frames[TOF_ZONES];  /* frames the candidate has held, 0 without one */
-  int16_t still_mm[TOF_ZONES];    /* learning closer: reading at the start of the still period,
-                                     -1 while the zone has none */
-  bool still_out[TOF_ZONES];      /* the previous reading was outside the band */
-  uint16_t still_frames;          /* frames the scene has been still */
+  bool bg_averaged[TOF_ZONES];    /* false while the background is still the first reading */
+  int16_t recent_mm[TOF_ZONES][BG_AVERAGE]; /* the last readings, for the moving average */
+  uint8_t recent_n[TOF_ZONES];    /* number of them */
+  uint8_t recent_pos[TOF_ZONES];  /* where the next one goes */
+  bool noise_out[TOF_ZONES];      /* the previous reading was outside the noise interval */
+  bool bg_out[TOF_ZONES];         /* the previous reading was not the background */
+  uint8_t far_frames[TOF_ZONES];  /* readings of the average in a row farther than the background */
+  uint16_t still_frames;          /* frames the image has been still, up to BG_STILL_FRAMES */
+  uint8_t clear_frames;           /* frames in a row with all zones at their background */
+  uint16_t unclear_frames;        /* frames since the image was clear, up to BG_OBSTACLE_FRAMES */
+  uint64_t blind_zones;           /* bit z: zone z had no valid reading in the last frame */
   float height_prev[TOF_ZONES]; /* previous frame's raw height, for the min/max filter */
   TrackerTrack_t tracks[TRACKER_MAX_TRACKS];
   uint32_t pair_overflows;
@@ -81,8 +87,6 @@ typedef struct
   bool uf_active[TOF_ZONES];
   bool uf_saddle[TOF_ZONES];
   SaddlePair_t pairs[MAX_PAIRS];
-  uint8_t merge_a[MAX_PAIRS];   /* low-prominence root pairs, unioned in this order */
-  uint8_t merge_b[MAX_PAIRS];
   int8_t comp_of[TOF_ZONES];    /* component root per zone, -1 below the threshold */
   uint8_t comp_size[TOF_ZONES];
   float comp_max_h[TOF_ZONES];
@@ -95,7 +99,7 @@ typedef struct
   int8_t root_to_det[TOF_ZONES];
 } Tracker_t;
 
-/* In SRAM2, through the CubeMX linker script's RAM2_region section, which nothing else uses.
+/* In SRAM2, through the CubeMX linker script's RAM2_region section.
  * Declared no-load like .bss: '@' starts a comment for the ARM assembler and drops the section
  * flags GCC appends. Otherwise the ELF gets a RAM segment, which OpenOCD's verify reports as
  * changed. SRAM2 is not cleared at start-up; Tracker_Init() clears it. */
@@ -153,101 +157,120 @@ static int16_t Reading(const TofFrame_t *frame, uint32_t z)
   return closest;
 }
 
-/* Starts a still period from the current readings */
-static void RestartStill(const int16_t r[TOF_ZONES])
+static void AddReading(uint32_t z, int16_t r)
 {
-  for (uint32_t z = 0U; z < TOF_ZONES; z++)
+  tr.recent_mm[z][tr.recent_pos[z]] = r;
+  tr.recent_pos[z] = (uint8_t)((tr.recent_pos[z] + 1U) % BG_AVERAGE);
+  if (tr.recent_n[z] < BG_AVERAGE)
   {
-    tr.still_mm[z] = r[z];
-    tr.still_out[z] = false;
+    tr.recent_n[z]++;
   }
-  tr.still_frames = 0U;
 }
 
-/* Background (TRACKER.md Section 4.1): EMA of the closest valid target near the estimate,
- * learning farther per zone, learning closer for the whole scene while it is still */
+/* Moving average of zone z, the mid-point of its noise interval; it must have a reading */
+static float MidPoint(uint32_t z)
+{
+  int32_t sum = 0;
+
+  for (uint32_t i = 0U; i < tr.recent_n[z]; i++)
+  {
+    sum += tr.recent_mm[z][i];
+  }
+  return (float)sum / (float)tr.recent_n[z];
+}
+
+/* Background (TRACKER.md Section 4.1): the mid-points while the image has been still for 1 min or
+ * longer, and of a zone that reads farther for 1 s */
 static void UpdateBackground(const TofFrame_t *frame)
 {
-  int16_t r[TOF_ZONES];
-  bool moved = false;
+  bool any = false;
+  bool still = true;
+  bool clear = true;
 
+  tr.blind_zones = 0U;
   for (uint32_t z = 0U; z < TOF_ZONES; z++)
   {
-    float diff;
+    int16_t r = Reading(frame, z);
+    bool out;
 
-    r[z] = Reading(frame, z);
-    if (r[z] < 0)
+    if (r < 0)
     {
+      tr.blind_zones |= 1ULL << z;
       continue;
     }
+    any = true;
 
-    /* Still scene: a zone outside the band in two consecutive frames ends it */
-    if (tr.still_mm[z] < 0)
+    /* Calm zone: one reading outside the noise interval is stray, the second in a row counts */
+    out = (tr.recent_n[z] > 0U) && (fabsf((float)r - MidPoint(z)) > (float)BG_NOISE_MM);
+    still = still && !(out && tr.noise_out[z]);
+    if (!out || tr.noise_out[z]) /* a stray one would shift the average, and the background */
     {
-      tr.still_mm[z] = r[z]; /* joins the period with its first reading */
+      AddReading(z, r);
+      if (!tr.bg_initialized[z])
+      {
+        tr.background_mm[z] = r;
+        tr.bg_initialized[z] = true;
+      }
+      if (!tr.bg_averaged[z] && (tr.recent_n[z] >= BG_AVERAGE))
+      {
+        tr.background_mm[z] = MidPoint(z);
+        tr.bg_averaged[z] = true;
+      }
+      tr.far_frames[z] = (((float)r - tr.background_mm[z]) > (float)BG_NOISE_MM)
+                             ? (uint8_t)(tr.far_frames[z] + 1U) : 0U;
     }
-    else if (abs(r[z] - tr.still_mm[z]) > BG_STEADY_MM)
-    {
-      moved = moved || tr.still_out[z];
-      tr.still_out[z] = true;
-    }
-    else
-    {
-      tr.still_out[z] = false;
-    }
+    tr.noise_out[z] = out;
 
-    if (!tr.bg_initialized[z])
+    if (tr.far_frames[z] >= BG_FARTHER_FRAMES)
     {
-      tr.background_mm[z] = r[z];
-      tr.bg_initialized[z] = true;
-      continue;
-    }
-    diff = (float)r[z] - tr.background_mm[z];
-    if (fabsf(diff) < BG_STABLE_MM)
-    {
-      tr.background_mm[z] += BG_ALPHA * diff;
+      tr.background_mm[z] = MidPoint(z); /* of exactly these readings */
       tr.far_frames[z] = 0U;
     }
-    else if (diff > 0.0f) /* farther */
-    {
-      if ((tr.far_frames[z] > 0U) && (abs(r[z] - tr.far_mm[z]) <= BG_STEADY_MM))
-      {
-        tr.far_frames[z]++;
-      }
-      else
-      {
-        tr.far_mm[z] = r[z];
-        tr.far_frames[z] = 1U;
-      }
-      if (tr.far_frames[z] >= BG_FARTHER_FRAMES)
-      {
-        tr.background_mm[z] = r[z];
-        tr.far_frames[z] = 0U;
-      }
-    }
-    else /* closer: only for the whole scene, below */
-    {
-      tr.far_frames[z] = 0U;
-    }
+    out = fabsf((float)r - tr.background_mm[z]) > (float)BG_NOISE_MM;
+    clear = clear && !(out && tr.bg_out[z]);
+    tr.bg_out[z] = out;
   }
-
-  if (moved)
+  if (!any)
   {
-    RestartStill(r);
+    return; /* such as the first frame after a start of ranging: says nothing about the image */
   }
-  else if (++tr.still_frames >= BG_STILL_FRAMES)
+
+  if (!still)
+  {
+    tr.still_frames = 0U;
+  }
+  else if (tr.still_frames < BG_STILL_FRAMES)
+  {
+    tr.still_frames++;
+  }
+  if (tr.still_frames >= BG_STILL_FRAMES)
   {
     for (uint32_t z = 0U; z < TOF_ZONES; z++)
     {
-      /* zones within the band already follow the EMA */
-      if ((r[z] >= 0) && (fabsf((float)r[z] - tr.background_mm[z]) >= BG_STABLE_MM))
+      if (tr.recent_n[z] > 0U)
       {
-        tr.background_mm[z] = r[z];
-        tr.bg_initialized[z] = true;
+        tr.background_mm[z] = MidPoint(z);
         tr.far_frames[z] = 0U;
       }
     }
-    RestartStill(r);
+  }
+
+  /* A flickering object is out of view for a frame now and then: that is not a clear image */
+  if (!clear)
+  {
+    tr.clear_frames = 0U;
+  }
+  else if (tr.clear_frames < BG_CLEAR_FRAMES)
+  {
+    tr.clear_frames++;
+  }
+  if (tr.clear_frames >= BG_CLEAR_FRAMES)
+  {
+    tr.unclear_frames = 0U;
+  }
+  else if (tr.unclear_frames < BG_OBSTACLE_FRAMES)
+  {
+    tr.unclear_frames++;
   }
 }
 
@@ -463,42 +486,24 @@ static uint32_t JoinZones(uint32_t n_active)
   return n_pairs;
 }
 
-/* Segmentation step 4: collects the low-prominence pairs, then unions them in one batch. The
- * pairs hold the roots at saddle time; later unions may have changed them, so resolve both.
- * Taken in order of c, then of recording: the union order decides the root numbering, and
- * thus the order of the detections and the track slots they get. */
+/* Segmentation step 4: merges the pairs of low prominence, from the highest saddle down, which is
+ * the order they were recorded in. The pairs hold the roots at saddle time; later unions may have
+ * changed them, so resolve both. */
 static void MergeLowProminence(uint32_t n_pairs)
 {
-  uint32_t n_merges = 0U;
-
-  for (uint32_t c = 0U; c < TOF_ZONES; c++)
+  for (uint32_t i = 0U; i < n_pairs; i++)
   {
-    for (uint32_t i = 0U; i < n_pairs; i++)
+    uint8_t rc = UfFind(tr.pairs[i].c);
+    uint8_t rd = UfFind(tr.pairs[i].d);
+    float lower_peak = fminf(tr.comp_max_h[rc], tr.comp_max_h[rd]);
+    float higher_peak = fmaxf(tr.comp_max_h[rc], tr.comp_max_h[rd]);
+
+    if ((rc == rd) || ((lower_peak - tr.pairs[i].height) >= MIN_PROMINENCE))
     {
-      uint8_t rc;
-      uint8_t rd;
-
-      if (tr.pairs[i].c != c)
-      {
-        continue;
-      }
-      rc = UfFind(tr.pairs[i].c);
-      rd = UfFind(tr.pairs[i].d);
-      if (!tr.comp_valid[rc] || !tr.comp_valid[rd] || (rc == rd))
-      {
-        continue;
-      }
-      if ((fminf(tr.comp_max_h[rc], tr.comp_max_h[rd]) - tr.pairs[i].height) < MIN_PROMINENCE)
-      {
-        tr.merge_a[n_merges] = rc; /* n_merges <= n_pairs <= MAX_PAIRS */
-        tr.merge_b[n_merges] = rd;
-        n_merges++;
-      }
+      continue;
     }
-  }
-  for (uint32_t i = 0U; i < n_merges; i++)
-  {
-    UfUnion(tr.merge_a[i], tr.merge_b[i]);
+    UfUnion(rc, rd);
+    tr.comp_max_h[UfFind(rc)] = higher_peak; /* so a bump between two heads cannot join them */
   }
 }
 
@@ -625,22 +630,21 @@ static bool InnerHalf(float cy)
 #endif
 }
 
-/* Restarts the re-learning counts; a zone joins the next still period with its next reading */
+/* Forgets the readings before a gap, and restarts the counts that need consecutive frames */
 static void RestartLearning(void)
 {
+  memset(tr.recent_n, 0, sizeof(tr.recent_n));
+  memset(tr.recent_pos, 0, sizeof(tr.recent_pos));
+  memset(tr.noise_out, 0, sizeof(tr.noise_out));
+  memset(tr.bg_out, 0, sizeof(tr.bg_out));
   memset(tr.far_frames, 0, sizeof(tr.far_frames));
-  for (uint32_t z = 0U; z < TOF_ZONES; z++)
-  {
-    tr.still_mm[z] = -1;
-    tr.still_out[z] = false;
-  }
   tr.still_frames = 0U;
+  tr.clear_frames = 0U;
 }
 
 void Tracker_Init(void)
 {
   memset(&tr, 0, sizeof(tr));
-  RestartLearning();
 }
 
 void Tracker_ClearTracks(void)
@@ -650,7 +654,7 @@ void Tracker_ClearTracks(void)
   RestartLearning();
 }
 
-/* Temporal min/max filter: suppress spikes below the threshold, dips above it */
+/* Temporal min/max filter: the maximum above the threshold, the minimum below it */
 static void FilterHeights(void)
 {
   for (uint32_t z = 0U; z < TOF_ZONES; z++)
@@ -745,7 +749,10 @@ static void UpdateTracks(const Detection_t *dets, const Matches_t *m)
       {
         track->height_mm = dets[d].peak_height;
       }
-      track->last_inner = InnerHalf(track->cy);
+      if (fabsf(track->cy - MID_Y) >= MARGIN_Y)
+      {
+        track->last_inner = InnerHalf(track->cy);
+      }
     }
     else if (track->lost < UINT8_MAX)
     {
@@ -837,6 +844,10 @@ uint32_t Tracker_Process(const TofFrame_t *frame, TrackerEvent_t *events, uint32
       int8_t r = tr.region_id[z];
 
       diag->height_mm[z] = (int16_t)tr.height_filt[z];
+      if ((diag->height_mm[z] == 0) && (Reading(frame, z) < 0))
+      {
+        diag->height_mm[z] = TRACKER_HEIGHT_BLIND;
+      }
       diag->region[z] = (r >= 0) ? matches.track_of[r] : r;
     }
   }
@@ -851,6 +862,21 @@ int16_t Tracker_BackgroundMm(uint32_t zone)
 uint32_t Tracker_StillFrames(void)
 {
   return tr.still_frames;
+}
+
+bool Tracker_Obstacle(void)
+{
+  return tr.unclear_frames >= BG_OBSTACLE_FRAMES;
+}
+
+uint32_t Tracker_ObstacleFrames(void)
+{
+  return tr.unclear_frames;
+}
+
+uint64_t Tracker_BlindZones(void)
+{
+  return tr.blind_zones;
 }
 
 const TrackerTrack_t *Tracker_Track(uint32_t slot)

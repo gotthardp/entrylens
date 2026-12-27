@@ -19,6 +19,7 @@
 
 #define SINGLE_FRAME_HZ 10U /* Tof_ReadFrame() */
 #define SHARPENER_PERCENT 20U
+#define CALIBRATION_S     60U /* the sensor repeats its temperature calibration */
 
 _Static_assert(sizeof(VL53L8CX_API_REVISION) <= TOF_VERSION_LEN, "ULD version field too short");
 _Static_assert((VL53L8CX_DEFAULT_I2C_ADDRESS >> 1) == TOF_I2C_ADDR, "VL53L8CX I2C address");
@@ -101,11 +102,14 @@ TofStatus_t Tof_Init(void)
 TofStatus_t Tof_StartRanging(uint8_t frequency_hz)
 {
   /* Closest target first: a head in front of the floor; the sharpener reduces the bleed of a
-   * near target into neighbouring zones (TRACKER.md) */
+   * near target into neighbouring zones; the sensor calibrates for its temperature at the start,
+   * then by itself after every so many frames (TRACKER.md) */
   if ((vl53l8cx_set_resolution(&tof_dev, VL53L8CX_RESOLUTION_8X8) != VL53L8CX_STATUS_OK) ||
       (vl53l8cx_set_ranging_frequency_hz(&tof_dev, frequency_hz) != VL53L8CX_STATUS_OK) ||
       (vl53l8cx_set_target_order(&tof_dev, VL53L8CX_TARGET_ORDER_CLOSEST) != VL53L8CX_STATUS_OK) ||
-      (vl53l8cx_set_sharpener_percent(&tof_dev, SHARPENER_PERCENT) != VL53L8CX_STATUS_OK))
+      (vl53l8cx_set_sharpener_percent(&tof_dev, SHARPENER_PERCENT) != VL53L8CX_STATUS_OK) ||
+      (vl53l8cx_set_VHV_repeat_count(&tof_dev, CALIBRATION_S * frequency_hz) !=
+       VL53L8CX_STATUS_OK))
   {
     return TOF_RANGING_FAILED;
   }

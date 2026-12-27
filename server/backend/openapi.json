@@ -313,7 +313,7 @@
         ],
         "responses": {
           "200": {
-            "description": "A page of the doorway's passage intervals, newest first: the 100 latest before the given time; empty after the oldest",
+            "description": "A page of the doorway's passage intervals, and of its reports with only blind zones, newest first: the 100 latest before the given time; empty after the oldest",
             "content": {
               "application/json": {
                 "schema": {
@@ -868,7 +868,8 @@
           "id",
           "inside_room",
           "has_passages",
-          "fault"
+          "fault",
+          "view_code"
         ],
         "properties": {
           "dev_addr": {
@@ -895,7 +896,7 @@
           "fault": {
             "type": "integer",
             "format": "int64",
-            "description": "Fault code the sensor last reported; 0 = no fault."
+            "description": "Fault code the sensor last reported, of its hardware; 0 = no fault."
           },
           "firmware": {
             "type": [
@@ -960,6 +961,11 @@
             ],
             "format": "int64",
             "description": "`null` for a doorway to the outside corridor."
+          },
+          "view_code": {
+            "type": "integer",
+            "format": "int64",
+            "description": "View code the sensor last reported: bit 7 = view obstructed, bits 0 to 5 = number of\nblind zones."
           },
           "voltage_mv": {
             "type": [
@@ -1085,7 +1091,7 @@
           "failed_sensors": {
             "type": "integer",
             "format": "int64",
-            "description": "Number of doorways whose sensor failed: it last reported a fault, or sent no report within\nthe configured period (also without a sensor)."
+            "description": "Number of doorways whose sensor failed: it last reported a fault or an obstructed view, or\nsent no report within the configured period (also without a sensor)."
           },
           "rooms": {
             "type": "array",
@@ -1123,13 +1129,19 @@
       },
       "Passage": {
         "type": "object",
-        "description": "A passage interval of a doorway, as the sensor reported it.",
+        "description": "A passage interval of a doorway, as the sensor reported it; without passages only if the sensor\nhad blind zones.",
         "required": [
           "interval_end",
           "inbound",
-          "outbound"
+          "outbound",
+          "blind_zones"
         ],
         "properties": {
+          "blind_zones": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The most zones without a reading during the interval; 63 also stands for all 64."
+          },
           "inbound": {
             "type": "integer",
             "format": "int64",

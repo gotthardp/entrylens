@@ -20,6 +20,7 @@
 #include "tof.h"
 #include "tracker.h"
 #include "uplink.h"
+#include "view.h"
 
 #define FREQUENCY_HZ       15U
 #define FRAME_TIMEOUT_MS   1000U   /* 15 frames missed */
@@ -133,6 +134,7 @@ static void Load(void)
   APP_LOG(TS_ON, VLEVEL_M, "VL53L8CX: image loaded in %u ms, ranging\r\n",
           (unsigned)Board_ElapsedMs(start));
   Tracker_ClearTracks(); /* people seen before a gap are gone; the background stays */
+  View_Restart();
   FrameLog_Start();
   last_frame_tick = HAL_GetTick();
 #ifdef APP_INJECT_TOF_STALL
@@ -140,6 +142,19 @@ static void Load(void)
   stalled = false;
 #endif
   state = STATE_RANGING;
+}
+
+/* Reports the blind zones and an obstacle in view (DESIGN.md Section 4.4) */
+static void CheckView(void)
+{
+  bool obstructed = Tracker_Obstacle();
+
+  View_Frame(Tracker_BlindZones());
+  if (obstructed != View_Obstructed())
+  {
+    View_SetObstructed(obstructed);
+    APP_LOG(TS_ON, VLEVEL_M, "VL53L8CX: view %s\r\n", obstructed ? "obstructed" : "clear");
+  }
 }
 
 /* Runs the tracker on the frame; counts, flashes and logs each passage. */
@@ -154,6 +169,7 @@ static void Track(void)
   uint32_t n = Tracker_Process(&frame, events, TRACKER_MAX_TRACKS, frame_diag);
 
   DevStats_Add(DEV_STATS_TRACK, start);
+  CheckView();
   for (uint32_t i = 0U; i < n; i++)
   {
     bool inward = (events[i].direction == TRACKER_INWARD);
@@ -239,6 +255,7 @@ void Sensor_Pause(bool pause)
     return;
   }
   Tracker_ClearTracks(); /* as after a reload: people seen before the gap are gone */
+  View_Restart();
   last_frame_tick = HAL_GetTick();
   APP_LOG(TS_ON, VLEVEL_M, "VL53L8CX: ranging again\r\n");
 }

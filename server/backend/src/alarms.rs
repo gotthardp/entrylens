@@ -24,7 +24,8 @@ use crate::{occupancy, sensors};
 pub enum Kind {
     /// A room is crowded.
     Occupancy,
-    /// A sensor failed: it reports a fault, or sent no report within the configured period.
+    /// A sensor's hardware failed: it reports a fault, or sent no report within the configured
+    /// period. An obstructed view is only shown in the web interface.
     Fault,
 }
 
@@ -166,7 +167,7 @@ impl Checker {
             .collect())
     }
 
-    /// The doorways whose sensor failed at `now`, as e-mail lines.
+    /// The doorways whose sensor's hardware failed at `now`, as e-mail lines.
     async fn failed_sensors(&self, now: i64) -> sqlx::Result<Vec<String>> {
         let cutoff = sensors::report_cutoff(&self.limits, now);
         let failed: Vec<FailedSensor> = sqlx::query_as(&format!(
@@ -180,7 +181,7 @@ impl Checker {
              LEFT JOIN rooms ro ON ro.id = d.outside_room
              WHERE {}
              ORDER BY {DOORWAY_ORDER}",
-            sensors::failed_sql("?1")
+            sensors::hardware_failed_sql("?1")
         ))
         .bind(cutoff)
         .fetch_all(&self.pool)
@@ -488,6 +489,6 @@ mod tests {
             fault_text(0x82),
             "distance sensor, restarted by the watchdog"
         );
-        assert_eq!(fault_text(0x10), "unknown fault 16");
+        assert_eq!(fault_text(0x14), "NFC tag, unknown fault 16");
     }
 }

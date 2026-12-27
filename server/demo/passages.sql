@@ -108,6 +108,13 @@ INSERT INTO passages (doorway, interval_end, inbound, outbound)
 VALUES ((SELECT id FROM demo_doorway WHERE name = 'B'), unixepoch() / 300 * 300, 20, 0)
 ON CONFLICT (doorway, interval_end) DO UPDATE SET inbound = inbound + excluded.inbound;
 
+-- In the last 60 days, the sun blinded zones of the sensor of the doorway into C from 14:00 to
+-- 16:00.
+UPDATE passages SET blind_zones = 20 + interval_end / 300 % 20
+WHERE doorway = (SELECT id FROM demo_doorway WHERE name = 'C')
+  AND time(interval_end, 'unixepoch', 'localtime') BETWEEN '14:00' AND '16:00'
+  AND interval_end > unixepoch() - 60 * 86400;
+
 -- The sensors' last reports. They report also without traffic, so the last report is now, except
 -- that of the doorway from C into B, silent for two days and without passages. The sensor of the
 -- doorway into C reports a fault, that of the doorway into B a low input voltage. All run the
@@ -189,5 +196,17 @@ entered(room, day, entries, last_entry) AS (
 INSERT INTO daily (room, day, peak, entries, last_entry)
 SELECT p.room, p.day, p.peak, IIF(p.room IS NULL, NULL, COALESCE(e.entries, 0)), e.last_entry
 FROM peak p LEFT JOIN entered e ON e.room IS p.room AND e.day = p.day;
+
+-- The reports of the same sensor without passages, blinded completely at 15:02 (the passages end at
+-- full 5 minutes). Last, as nothing is derived from them.
+WITH RECURSIVE day(n) AS (SELECT 0 UNION ALL SELECT n + 1 FROM day WHERE n < 59),
+blinded(t) AS (
+    SELECT CAST(strftime('%s', 'now', 'localtime', 'start of day', printf('-%d days', n),
+                         '+15 hours', '+2 minutes', 'utc') AS INTEGER)
+    FROM day
+)
+INSERT INTO passages (doorway, interval_end, inbound, outbound, blind_zones)
+SELECT (SELECT id FROM demo_doorway WHERE name = 'C'), t, 0, 0, 63 FROM blinded
+WHERE t <= unixepoch();
 
 COMMIT;

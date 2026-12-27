@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 /**
- * Host tests of the uplink scheduling (App/uplink.c, DESIGN.md Section 4.3), with a fake LoRaWAN
- * stack and NFC check. The time runs in steps of 100 ms.
+ * Host tests of the uplink scheduling (App/uplink.c, DESIGN.md Section 4.3) and the view that the
+ * uplinks report (App/view.c, Section 4.4), with a fake LoRaWAN stack and NFC check. The time runs
+ * in steps of 100 ms.
  */
 #include <stdbool.h>
 #include <stdint.h>
@@ -16,6 +17,7 @@
 #include "smtc_modem_api.h"
 #include "test_check.h"
 #include "uplink.h"
+#include "view.h"
 
 #define STEP_MS   100U
 #define AIR_MS    1500U /* from the request to TXDONE */
@@ -36,6 +38,7 @@ static uint8_t last_port;
 static uint32_t last_time;
 static uint32_t last_inward;
 static uint8_t last_faults;
+static uint8_t last_view;
 static uint32_t tx_done_at;    /* NEVER without a frame in the air */
 static bool tx_fails;          /* the next TXDONE says "not sent" */
 static bool tx_lost;           /* no TXDONE for the next frame */
@@ -80,11 +83,12 @@ smtc_modem_return_code_t smtc_modem_request_uplink(uint8_t stack_id, uint8_t fpo
   }
   else
   {
-    CHECK(len == 11U);
+    CHECK(len == 12U);
     last_inward = ((uint32_t)payload[0] << 24) | ((uint32_t)payload[1] << 16) |
                   ((uint32_t)payload[2] << 8) | payload[3];
     last_faults = payload[8];
-    CHECK((((uint32_t)payload[9] << 8) | payload[10]) == 5012U);
+    last_view = payload[9];
+    CHECK((((uint32_t)payload[10] << 8) | payload[11]) == 5012U);
   }
   tx_done_at = tx_lost ? NEVER : (now + AIR_MS);
   tx_lost = false;
@@ -253,6 +257,92 @@ static void TestFaults(void)
   CHECK(Near(last_time, first + 5U * MINUTES + 30U * SECONDS));
 }
 
+/* The last so many zones, so that zone 63 is among them */
+static uint64_t Zones(uint32_t n)
+{
+  return (n == 0U) ? 0U : (UINT64_MAX << (64U - n));
+}
+
+/* 10 s in which so many zones have no reading in so many frames, spread over the time */
+static void Blind(uint32_t zones, uint32_t in_frames)
+{
+  for (uint32_t f = 0U; f < VIEW_FRAMES; f++)
+  {
+    View_Frame((((f * in_frames) % VIEW_FRAMES) < in_frames) ? Zones(zones) : 0U);
+  }
+}
+
+/* 10 s in which so many zones never have a reading */
+static void AllBlind(uint32_t zones)
+{
+  Blind(zones, VIEW_FRAMES);
+}
+
+static void TestView(void)
+{
+  uint32_t first;
+
+  /* A zone is blind without a reading in more than a third of the frames; full at 63 */
+  View_Restart();
+  View_Frame(UINT64_MAX); /* the first frame of a start of ranging does not count */
+  Blind(64U, 50U);
+  CHECK(View_Blind() == 0U);
+  Blind(3U, 51U);
+  CHECK(View_Blind() == 3U);
+  AllBlind(1U);
+  CHECK(View_Blind() == 1U);
+  AllBlind(64U);
+  CHECK(View_Blind() == VIEW_BLIND_MAX);
+
+  /* Another zone in each frame: flicker, although there is always one without a reading */
+  for (uint32_t f = 0U; f < VIEW_FRAMES; f++)
+  {
+    View_Frame(1ULL << (f % 64U));
+  }
+  CHECK(View_Blind() == 0U);
+
+  /* Unfinished 10 s before a start of ranging do not count */
+  for (uint32_t f = 0U; f < (VIEW_FRAMES - 1U); f++)
+  {
+    View_Frame(UINT64_MAX);
+  }
+  View_Restart();
+  View_Frame(UINT64_MAX);
+  AllBlind(0U);
+  CHECK(View_Blind() == 0U);
+  (void)View_Report();
+  View_Sent();
+
+  /* An uplink reports the worst 10 s since the last one; they are no reason for an uplink */
+  first = Begin();
+  AllBlind(40U);
+  AllBlind(2U);
+  CHECK(Next(70U * MINUTES) && (last_view == 40U) && Near(last_time, first + 60U * MINUTES));
+
+  /* What comes while it is in the air belongs to the next one */
+  AllBlind(5U);
+  CHECK(Next(70U * MINUTES) && (last_view == 5U));
+  CHECK(Next(70U * MINUTES) && (last_view == 0U));
+
+  /* One that was not sent is reported again, with what came since */
+  Run(10U * MINUTES);
+  AllBlind(7U);
+  tx_fails = true;
+  inward++;
+  CHECK(Next(MINUTES) && (last_view == 7U));
+  AllBlind(6U);
+  CHECK(Next(MINUTES) && (last_view == 7U));
+  CHECK(Next(70U * MINUTES) && (last_view == 0U));
+
+  /* An obstructed view is reported 30 s later, and so is its end */
+  Run(10U * MINUTES);
+  View_SetObstructed(true);
+  CHECK(Next(MINUTES) && (last_view == VIEW_OBSTRUCTED) && (last_faults == 0U));
+  first = last_time;
+  View_SetObstructed(false);
+  CHECK(Next(10U * MINUTES) && (last_view == 0U) && Near(last_time, first + 5U * MINUTES));
+}
+
 static void TestLostFrames(void)
 {
   uint32_t first;
@@ -328,6 +418,7 @@ void TestUplink(void)
   TestHeartbeat();
   TestPassages();
   TestFaults();
+  TestView();
   TestLostFrames();
   TestDutyCycle();
   TestRejoin();

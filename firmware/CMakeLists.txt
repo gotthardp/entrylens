@@ -94,6 +94,7 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     App/sensor.c
     App/tracker.c
     App/uplink.c
+    App/view.c
     Board/board.c
     Board/crc.c
     Board/device_config.c

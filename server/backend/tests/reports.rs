@@ -5,26 +5,36 @@
 
 use entrylens::db::{self, DoorwayInput};
 use entrylens::occupancy;
-use entrylens::reports::{self, Counters, Outcome, Report, Session};
+use entrylens::reports::{self, Counters, Outcome, Report, Session, View};
 use sqlx::SqlitePool;
 
 #[test]
 fn counter_payload_is_decoded() {
-    let payload = [0, 0, 1, 2, 0, 0, 0, 3, 0x82, 0x13, 0x66];
+    let payload = [0, 0, 1, 2, 0, 0, 0, 3, 0x82, 0xa8, 0x13, 0x66];
     assert_eq!(
         Counters::decode(&payload),
         Some(Counters {
             inward: 258,
             outward: 3,
             fault: 0x82,
+            view: View(0xa8),
             voltage_mv: Some(4966),
         })
     );
+    assert_eq!(
+        (View(0xa8).obstructed(), View(0xa8).blind_zones()),
+        (true, 40)
+    );
+    // Bit 6 is unused.
+    assert_eq!(
+        (View(0x7f).obstructed(), View(0x7f).blind_zones()),
+        (false, 63)
+    );
     // 0 mV: not measured.
-    let payload = [0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0];
+    let payload = [0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0];
     assert_eq!(Counters::decode(&payload).unwrap().voltage_mv, None);
-    assert_eq!(Counters::decode(&payload[..10]), None);
-    assert_eq!(Counters::decode(&[0; 12]), None);
+    assert_eq!(Counters::decode(&payload[..11]), None);
+    assert_eq!(Counters::decode(&[0; 13]), None);
 }
 
 fn session(dev_addr: &str, f_cnt: u32, inward: u32, outward: u32) -> Session {
@@ -92,10 +102,80 @@ async fn report(
         dev_eui: dev_eui.to_owned(),
         session,
         fault: 0,
+        view: View(0),
         voltage_mv: Some(4950),
     };
     let now = local(pool, time).await;
     reports::store(pool, &report, now).await.unwrap()
+}
+
+#[tokio::test]
+async fn blind_zones_are_stored_without_counting_as_passages() {
+    let pool = db::connect_in_memory().await.unwrap();
+    let a = db::create_room(&pool, "A", None).await.unwrap().id;
+    let b = db::create_room(&pool, "B", None).await.unwrap().id;
+    let input = doorway_with("00000000000000A1", a, None);
+    let d = db::create_doorway(&pool, &input).await.unwrap().id;
+    let now = local(&pool, "2026-06-10 15:00").await;
+    let store = async |f_cnt, inward, view, time| {
+        let report = Report {
+            dev_eui: "00000000000000A1".to_owned(),
+            session: session("0000AAAA", f_cnt, inward, 0),
+            fault: 0,
+            view: View(view),
+            voltage_mv: None,
+        };
+        reports::store(&pool, &report, time).await.unwrap().unwrap()
+    };
+    let page = async || {
+        let rows = db::passage_page(&pool, d, None, 100).await.unwrap();
+        rows.unwrap()
+            .iter()
+            .map(|p| (p.interval_end, p.inbound, p.blind_zones))
+            .collect::<Vec<_>>()
+    };
+
+    // Without passages: listed only with blind zones (an obstructed view is none), also from the
+    // first report. A repeated frame is not stored.
+    store(1, 0, 40, now).await;
+    store(2, 0, 0x80, now + 300).await;
+    assert_eq!(store(3, 0, 0xbf, now + 600).await.time, None);
+    store(3, 0, 0xbf, now + 601).await;
+    assert_eq!(page().await, [(now + 600, 0, 63), (now, 0, 40)]);
+
+    // They are no passages: the rooms can change, and nothing is derived.
+    let doorway = db::get_doorway(&pool, d).await.unwrap().unwrap();
+    assert_eq!((doorway.has_passages, doorway.last_passage), (false, None));
+    let input = doorway_with("00000000000000A1", b, None);
+    assert!(
+        db::update_doorway(&pool, d, &input)
+            .await
+            .unwrap()
+            .is_some()
+    );
+    let derived: i64 = sqlx::query_scalar(
+        "SELECT (SELECT COUNT(*) FROM daily) + (SELECT COUNT(*) FROM occupancy)",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(derived, 0);
+
+    // With passages, always stored, at the same time, here with the clock stepped back.
+    assert_eq!(store(4, 2, 0, now + 500).await.time, Some(now + 601));
+    assert_eq!(page().await[0], (now + 601, 2, 0));
+    check_derived_tables(&pool).await;
+
+    // Now it has passages, so it cannot be deleted, and the attempt deletes nothing.
+    assert!(db::delete_doorway(&pool, d).await.is_err());
+    assert_eq!(page().await.len(), 3);
+    // One that has only blind zones can.
+    sqlx::raw_sql("DELETE FROM passages WHERE inbound > 0")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(page().await.len(), 2);
+    assert!(db::delete_doorway(&pool, d).await.unwrap());
 }
 
 /// Runs `demo/check.sql`, which fails if the derived tables differ from those recomputed from
@@ -226,6 +306,7 @@ async fn reports_store_passages_and_derived_rows() {
         dev_eui: s2.to_owned(),
         session: session("0000BBBB", 4, 2, 1),
         fault: 0x82,
+        view: View(0x83),
         voltage_mv: None,
     };
     let now = local(&pool, "2026-06-11 00:05").await;
@@ -235,6 +316,7 @@ async fn reports_store_passages_and_derived_rows() {
         (doorway.fault, doorway.voltage_mv, doorway.last_report),
         (0x82, None, Some(now))
     );
+    assert_eq!(doorway.view_code, 0x83);
     let doorway = db::get_doorway(&pool, to_a).await.unwrap().unwrap();
     assert_eq!(doorway.voltage_mv, Some(4950));
 
@@ -253,6 +335,7 @@ async fn reports_store_passages_and_derived_rows() {
         (doorway.fault, doorway.voltage_mv, doorway.last_report),
         (0, None, None)
     );
+    assert_eq!(doorway.view_code, 0);
     assert!(last_passage.is_some());
     assert_eq!(doorway.last_passage, last_passage);
     let stored = report_of(&pool, "2026-06-11 00:10", "00000000000000B2", "0000BBBB").await;

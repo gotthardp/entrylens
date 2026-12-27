@@ -507,8 +507,9 @@ async fn delete_doorway(
 #[utoipa::path(get, path = "/api/v1/doorways/{id}/passages", tag = "doorways",
     params(("id" = i64, Path, description = "Doorway id"), PageQuery),
     responses(
-        (status = 200, description = "A page of the doorway's passage intervals, newest first: \
-            the 100 latest before the given time; empty after the oldest", body = [Passage]),
+        (status = 200, description = "A page of the doorway's passage intervals, and of its \
+            reports with only blind zones, newest first: the 100 latest before the given time; \
+            empty after the oldest", body = [Passage]),
         (status = 400, description = "Invalid time", body = ErrorBody),
         (status = 404, description = "Unknown doorway", body = ErrorBody)))]
 async fn doorway_passages(

@@ -33,17 +33,18 @@ Next to the total, the fewest and the most entries into a room since the beginni
 displayed, e.g. "92 - 167": a summary of the list of rooms, not the number of visitors, which
 people leaving and coming back make unknown.
 
-An alarm bell is displayed while any doorway's sensor reports a fault or has sent no report within
-the reporting interval, or any room's occupancy exceeds its threshold. Hovering over it shows how
-many, e.g. "2 failed sensors, 1 crowded room"; the list of rooms shows where.
+An alarm bell is displayed while any doorway's sensor reports a fault or an obstructed view, or has
+sent no report within the reporting interval, or any room's occupancy exceeds its threshold.
+Hovering over it shows how many, e.g. "2 failed sensors, 1 crowded room"; the list of rooms shows
+where.
 
 ### Room occupancy
 
 The Monitoring page displays a list of rooms with the estimated current occupancy of each room,
 the number of people who have entered each room since the beginning of the current day, and the
-number of doorways into or out of the room whose sensors report a fault or have sent no report
-within the reporting interval. The list shows the fullest rooms first, and can be sorted by any
-column.
+number of doorways into or out of the room whose sensors report a fault or an obstructed view, or
+have sent no report within the reporting interval. The list shows the fullest rooms first, and can
+be sorted by any column.
 
 The occupancy of each room is calculated as the difference between the cumulative number of entries
 and exits since the beginning of the current day. This calculation assumes that the exhibition area
@@ -76,6 +77,8 @@ of them is raised:
 - The **fault alarm** is raised when any sensor first reports a fault or sends no report within
   the reporting interval (Sensor status); the Monitoring page warns about these sensors. It is
   cleared when every sensor has reported without a fault continuously for a configurable period.
+  Faults are those of the hardware: an obstructed view is displayed, but neither raises the alarm
+  nor keeps it from clearing.
 
 The server checks the alarms by itself, also when no page is open, and remembers them over a
 restart, so a restart neither repeats an e-mail nor misses one.
@@ -117,27 +120,30 @@ that a doorway uses cannot be deleted.
 For checking the sensors and the counting, the page of a doorway also shows the sensor's network
 address (DevAddr), its totals of people in and out and its frame counter, as of its last report, and
 lists the passages it reported (people in and out since the previous report, for each report with
-passages); the page of a room lists its occupancy values (after each interval in which people
-entered or left it). Both lists show the newest first and load older ones while scrolling.
+passages) with the number of blind zones (firmware DESIGN.md Section 4.4), at worst since the
+previous report ("63+" for 63 or all 64). A report without passages is listed if it has blind zones,
+as a blind sensor counts nobody. The page of a room lists its occupancy values (after each interval in which
+people entered or left it). Both lists show the newest first and load older ones while scrolling.
 
 ### Sensor status
 
 The Configuration page displays the list of doorways, including their configuration and the
 following sensor status information (like the list of rooms, it can be sorted by any column):
 
-- Last reported fault code
+- Last reported fault code, and whether the view is obstructed
 - Last reported input voltage
 - Firmware version, from the version report after each join
 - Time of the last detected passage
 - Time of the last received sensor report
 
 The status belongs to the doorway's current sensor: when another sensor is assigned, its fault
-code, input voltage, firmware version and last report are cleared until the new sensor reports.
+code, view, input voltage, firmware version and last report are cleared until the new sensor
+reports.
 The time of the last passage stays, as the passages belong to the doorway.
 
 The Configuration page highlights doorways whose sensors meet any of the following conditions:
 
-- The sensor reports a fault
+- The sensor reports a fault or an obstructed view
 - No passage has been detected for a configurable period
 - No sensor report has been received within a configurable reporting interval
 - The reported input voltage is below the lowest acceptable voltage
@@ -194,8 +200,10 @@ and the API.
 
 A sensor report contains the number of people who have passed through the doorway in each direction
 (inward and outward) since the sensor started counting, the sensor's fault code (0 when there is no
-fault) and its input voltage. When anything changed, a sensor reports 30 seconds after the first
-change, but at least 5 minutes after its previous report; otherwise every 60 minutes. A sensor
+fault), whether its view is obstructed, how many of its 64 zones were blind at worst since the
+previous report, and its input voltage. When anything but the last two changed, a sensor reports 30
+seconds after the first change, but at least 5 minutes after its previous report; otherwise every
+60 minutes. A sensor
 counts from zero again after a reboot and after each rejoin, i.e. with each new LoRaWAN session;
 there is no dedicated reboot indicator. From consecutive reports, the server works out the passages
 in each direction since the previous report and stores them indefinitely.
@@ -212,10 +220,11 @@ in each direction since the previous report and stores them indefinitely.
 - Every event is logged at the info level, with what was done with it; a refused one (wrong
   token, or not a JSON event, e.g. ChirpStack set to Protobuf) at the warning level; its raw body
   at the debug level.
-- Payload (firmware DESIGN.md Section 4.3), decoded by this server: FPort 1, 11 bytes, big-endian:
-  inward (u32), outward (u32), fault code (u8, a bit mask), input voltage (u16, mV; 0 = not
-  measured, stored as `NULL`). FPort 2: the firmware version, printable ASCII of at most 32 bytes,
-  stored in the doorway's `firmware`; anything else is logged and ignored.
+- Payload (firmware DESIGN.md Section 4.3), decoded by this server: FPort 1, 12 bytes, big-endian:
+  inward (u32), outward (u32), fault code (u8, a bit mask), view code (u8: bit 7 = view obstructed,
+  bits 0-5 = number of blind zones), input voltage (u16, mV; 0 = not measured, stored as `NULL`).
+  Each report is logged with these values. FPort 2: the firmware version, printable ASCII of at
+  most 32 bytes, stored in the doorway's `firmware`; anything else is logged and ignored.
 - Each doorway keeps the session of its last report: DevAddr, frame counter and the two counters.
   A report from the same DevAddr with a higher frame counter and no lower counter gives the
   passages as the differences to the stored counters. An equal frame counter is a duplicate and
@@ -228,10 +237,13 @@ in each direction since the previous report and stores them indefinitely.
   DevAddr at each join.
 - The passages of a report are timed by its arrival (`interval_end` = the server's time), but at
   least a second after the latest stored passage, so passages never arrive out of order and no
-  two share a time. A report without passages stores no `passages` row.
-- Every report that is not a duplicate updates the doorway's `fault`, `voltage_mv`,
+  two share a time.
+- A report's number of blind zones is stored in its `passages` row. A report without passages gets a
+  row, with 0 in and out, only if this number is not 0. Such a row gives no `occupancy` or `daily`
+  rows, does not fix the doorway's rooms, and is deleted with the doorway.
+- Every report that is not a duplicate updates the doorway's `fault`, `view_code`, `voltage_mv`,
   `last_report` and session, in one transaction with its passages and their derived rows. Another
-  DevEUI clears them and `firmware` (`fault` to 0, the others to `NULL`).
+  DevEUI clears them and `firmware` (`fault` and `view_code` to 0, the others to `NULL`).
 - While the server is down, reports are lost; the next report of the same session carries their
   passages, those of a session that ended unseen are lost.
 
@@ -239,9 +251,9 @@ in each direction since the previous report and stores them indefinitely.
 
 - Checked by a task of the server after each change (`/events`' "changed") and once a minute, so a
   silent sensor raises the fault alarm with no page open and no report arriving.
-- Conditions: the occupancy alarm's, any crowded room; the fault alarm's, any failed sensor (Sensor
-  status). Each clears after its condition has been clear for `occupancy_clear_minutes` or
-  `fault_clear_minutes`; the condition again restarts the period.
+- Conditions: the occupancy alarm's, any crowded room; the fault alarm's, any failed sensor, an
+  obstructed view left out (Database). Each clears after its condition has been clear for
+  `occupancy_clear_minutes` or `fault_clear_minutes`; the condition again restarts the period.
 - The state of each alarm is kept in the `alarms` table: when it was raised, since when its
   condition has been clear, and its e-mail until sent. After a restart the server continues from
   it, so no e-mail is repeated or missed.
@@ -358,6 +370,7 @@ CREATE TABLE doorways (
     outside_room INTEGER NULL     REFERENCES rooms(id),  -- NULL = outside corridor
     note         TEXT    NULL,  -- e.g. "north door": trimmed, 1-50 characters; NULL = none
     fault        INTEGER NOT NULL DEFAULT 0,  -- last fault code from the sensor; 0 = none
+    view_code    INTEGER NOT NULL DEFAULT 0,  -- bit 7 = view obstructed, bits 0-5 = blind zones
     voltage_mv   INTEGER NULL,  -- last reported input voltage, mV; NULL before the first report
     last_report  INTEGER NULL,  -- Unix time of the last report; NULL before the first report
     firmware     TEXT    NULL,  -- version from the version uplink; NULL before it
@@ -382,6 +395,8 @@ CREATE TABLE passages (
     interval_end INTEGER NOT NULL,  -- Unix time; when the report arrived
     inbound      INTEGER NOT NULL CHECK (inbound  >= 0),
     outbound     INTEGER NOT NULL CHECK (outbound >= 0),
+    -- 63 also stands for all 64. A row without passages only if not 0.
+    blind_zones  INTEGER NOT NULL DEFAULT 0 CHECK (blind_zones BETWEEN 0 AND 63),
     UNIQUE (doorway, interval_end)  -- no duplicate intervals
 ) STRICT;
 CREATE INDEX passages_by_time ON passages (interval_end);
@@ -465,8 +480,8 @@ CREATE TABLE alarms (
   passage (the last interval with a passage, or none) for `no_passage_hours`, no report for
   `no_report_hours` (both also when there was none yet, e.g. without a sensor), voltage below
   `min_voltage`.
-- **Failed sensor**, for the Monitoring warnings and the fault alarm: `fault <> 0`, or no report
-  for `no_report_hours`.
+- **Failed sensor**, for the Monitoring warnings: `fault <> 0`, no report for `no_report_hours`, or
+  the view obstructed (bit 7 of `view_code`). The fault alarm leaves the view out.
 
 ### API
 
@@ -498,7 +513,7 @@ too many failed logins or event streams.
 | `POST   /doorways`                     | Create doorway                                         |
 | `PUT    /doorways/{id}`                | Update doorway: DevEUI, note, and rooms only while it has no passages (else 409) |
 | `DELETE /doorways/{id}`                | Delete doorway (409 if it has passages)                |
-| `GET    /doorways/{id}/passages?before=<unix>` | `[{ interval_end, inbound, outbound }]` - a page of the doorway's passages, like the occupancy |
+| `GET    /doorways/{id}/passages?before=<unix>` | `[{ interval_end, inbound, outbound, blind_zones }]` - a page of the doorway's passages, and of its reports with only blind zones, like the occupancy |
 | `GET    /occupancy`                    | `{ total, failed_sensors, crowded_rooms, rooms: [{ id, name, occupancy, entries, failed_sensors, crowded }] }` - current occupancy and entries today; doorways with a failed sensor, in all and per room; crowded rooms |
 | `GET    /timeline?start=<unix>&end=<unix>` | `{ bucket, total: [[time, count]], rooms: [{ id, name, occupancy: [[time, count]], entries: [[time, count]] }] }` - see below; at most 3660 days and an hour (DST), otherwise `400` |
 | `GET    /events`                       | Server-Sent Events: a message "changed" whenever a sensor report or a firmware version is stored (not a duplicate) or the configuration is edited; the frontend then reloads the shown page's data, and also after a reconnection. An event `code-used` when an app login code was used. A `ping` event every 15 s. The streams end at shutdown, which would otherwise wait for them |

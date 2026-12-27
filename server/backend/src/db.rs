@@ -108,8 +108,11 @@ pub struct Doorway {
     /// Whether passages were counted through the doorway; it then cannot be deleted, nor can its
     /// rooms be changed.
     pub has_passages: bool,
-    /// Fault code the sensor last reported; 0 = no fault.
+    /// Fault code the sensor last reported, of its hardware; 0 = no fault.
     pub fault: i64,
+    /// View code the sensor last reported: bit 7 = view obstructed, bits 0 to 5 = number of
+    /// blind zones.
+    pub view_code: i64,
     /// Input voltage the sensor last reported, in millivolts; `null` before its first report.
     pub voltage_mv: Option<i64>,
     /// When the sensor last reported (Unix time); `null` before its first report.
@@ -222,8 +225,9 @@ pub async fn delete_room(pool: &SqlitePool, id: i64) -> sqlx::Result<bool> {
 
 // The last passage through the (doorway, interval_end) index, backwards from the latest.
 const DOORWAY_COLUMNS: &str = "d.id, d.dev_eui, d.inside_room, d.outside_room, d.note,
-     EXISTS (SELECT 1 FROM passages p WHERE p.doorway = d.id) AS has_passages, d.fault,
-     d.voltage_mv, d.last_report, d.firmware,
+     EXISTS (SELECT 1 FROM passages p
+             WHERE p.doorway = d.id AND p.inbound + p.outbound > 0) AS has_passages, d.fault,
+     d.view_code, d.voltage_mv, d.last_report, d.firmware,
      (SELECT p.interval_end FROM passages p
       WHERE p.doorway = d.id AND p.inbound + p.outbound > 0
       ORDER BY p.interval_end DESC LIMIT 1) AS last_passage,
@@ -273,8 +277,8 @@ pub async fn create_doorway(pool: &SqlitePool, input: &DoorwayInput) -> sqlx::Re
 /// counted through it (the stored passages and occupancy belong to its rooms), but the same rooms
 /// are accepted, so its sensor can still be replaced. Another DevEUI clears the session of the
 /// last report, so the new sensor's first report sets the baseline, and the sensor status (fault,
-/// voltage, last report, firmware), which belonged to the old sensor. `None` if there is no such
-/// doorway or its rooms cannot change.
+/// view, voltage, last report, firmware), which belonged to the old sensor. `None` if there is no
+/// such doorway or its rooms cannot change.
 pub async fn update_doorway(
     pool: &SqlitePool,
     id: i64,
@@ -287,11 +291,12 @@ pub async fn update_doorway(
                 inbound_total = IIF(dev_eui IS ?4, inbound_total, NULL),
                 outbound_total = IIF(dev_eui IS ?4, outbound_total, NULL),
                 fault = IIF(dev_eui IS ?4, fault, 0),
+                view_code = IIF(dev_eui IS ?4, view_code, 0),
                 voltage_mv = IIF(dev_eui IS ?4, voltage_mv, NULL),
                 last_report = IIF(dev_eui IS ?4, last_report, NULL),
                 firmware = IIF(dev_eui IS ?4, firmware, NULL)
          WHERE id = ?3
-           AND (NOT EXISTS (SELECT 1 FROM passages WHERE doorway = ?3)
+           AND (NOT EXISTS (SELECT 1 FROM passages WHERE doorway = ?3 AND inbound + outbound > 0)
                 OR (inside_room = ?1 AND outside_room IS ?2))",
     )
     .bind(input.inside_room)
@@ -308,15 +313,25 @@ pub async fn update_doorway(
 }
 
 /// Returns `false` if there is no such doorway.
+///
+/// The rows of reports with only blind zones go with it; one with passages makes it fail (by the
+/// foreign key), and then nothing is deleted.
 pub async fn delete_doorway(pool: &SqlitePool, id: i64) -> sqlx::Result<bool> {
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+    sqlx::query("DELETE FROM passages WHERE doorway = ? AND inbound + outbound = 0")
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
     let result = sqlx::query("DELETE FROM doorways WHERE id = ?")
         .bind(id)
-        .execute(pool)
+        .execute(&mut *tx)
         .await?;
+    tx.commit().await?;
     Ok(result.rows_affected() > 0)
 }
 
-/// A passage interval of a doorway, as the sensor reported it.
+/// A passage interval of a doorway, as the sensor reported it; without passages only if the sensor
+/// had blind zones.
 #[derive(Debug, Serialize, FromRow, ToSchema)]
 pub struct Passage {
     /// End of the interval (Unix time): when the report arrived.
@@ -325,10 +340,13 @@ pub struct Passage {
     pub inbound: i64,
     /// People who went out of the inside room.
     pub outbound: i64,
+    /// The most zones without a reading during the interval; 63 also stands for all 64.
+    pub blind_zones: i64,
 }
 
 /// The latest `limit` passage intervals of a doorway that end before `before` (all if `None`),
-/// newest first, through the (doorway, interval_end) index; `None` for an unknown doorway.
+/// newest first, with those that have only blind zones, through the (doorway, interval_end) index;
+/// `None` for an unknown doorway.
 pub async fn passage_page(
     pool: &SqlitePool,
     doorway: i64,
@@ -345,7 +363,7 @@ pub async fn passage_page(
         return Ok(None);
     }
     sqlx::query_as(
-        "SELECT interval_end, inbound, outbound FROM passages
+        "SELECT interval_end, inbound, outbound, blind_zones FROM passages
          WHERE doorway = ? AND interval_end < ? ORDER BY interval_end DESC LIMIT ?",
     )
     .bind(doorway)

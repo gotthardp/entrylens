@@ -12,9 +12,11 @@
 #include "faults.h"
 #include "passages.h"
 #include "stm32_adv_trace.h"
+#include "view.h"
 
 /* Longest line: n, 64 heights of up to 5 characters, 64 regions, 8 tracks, counters and faults,
- * the still count, 64 background distances, with separators; about 1350 characters */
+ * the still, obstacle and blind counts, 64 background distances, with separators; about 1350
+ * characters */
 #define LINE_MAX        1400U
 #define BG_EVERY_FRAMES 15U   /* background once per second at 15 Hz */
 
@@ -133,6 +135,10 @@ void FrameLog_Frame(const TrackerDiag_t *diag)
   pos = AppendUint(pos, Faults_Get());
   pos = AppendText(pos, "],\"st\":");
   pos = AppendUint(pos, Tracker_StillFrames());
+  pos = AppendText(pos, ",\"ob\":");
+  pos = AppendUint(pos, Tracker_ObstacleFrames());
+  pos = AppendText(pos, ",\"bl\":");
+  pos = AppendUint(pos, View_Blind());
   if ((frame_no % BG_EVERY_FRAMES) == 0U)
   {
     for (uint32_t zone = 0U; zone < TOF_ZONES; zone++)

@@ -10,6 +10,7 @@ use utoipa::ToSchema;
 
 use crate::config::Monitoring;
 use crate::db::Doorway;
+use crate::reports::View;
 
 /// A doorway with the status of its sensor at the time of the request.
 #[derive(Debug, Serialize, ToSchema)]
@@ -45,11 +46,19 @@ pub fn released_firmware(downloads: &Path) -> Result<String, String> {
     Ok(index.version)
 }
 
-/// SQL condition that the sensor of the doorway `d` failed: it reports a fault, or sent no report
-/// since `cutoff` (the parameter named, see [`report_cutoff`]), also when there was none yet, e.g.
-/// without a sensor. The Monitoring warnings and the fault alarm count these doorways.
-pub fn failed_sql(cutoff: &str) -> String {
+/// SQL condition that the hardware of the sensor of the doorway `d` failed: it reports a fault, or
+/// sent no report since `cutoff` (the parameter named, see [`report_cutoff`]), also when there was
+/// none yet, e.g. without a sensor. The fault alarm names these doorways.
+pub fn hardware_failed_sql(cutoff: &str) -> String {
     format!("(d.fault <> 0 OR d.last_report IS NULL OR d.last_report < {cutoff})")
+}
+
+/// SQL condition that the sensor of the doorway `d` failed: its hardware
+/// ([`hardware_failed_sql`]), or its view is obstructed. The Monitoring warnings count these
+/// doorways, as the occupancy of their rooms may be wrong.
+pub fn failed_sql(cutoff: &str) -> String {
+    let hardware = hardware_failed_sql(cutoff);
+    format!("({hardware} OR (d.view_code & {}) <> 0)", View::OBSTRUCTED)
 }
 
 /// The time before which a sensor's last report is too old at `now`: `no_report` of

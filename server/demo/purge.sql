@@ -11,7 +11,7 @@ BEGIN;
 DELETE FROM daily;
 DELETE FROM occupancy;
 DELETE FROM passages;
-UPDATE doorways SET fault = 0, voltage_mv = NULL, last_report = NULL, dev_addr = NULL, f_cnt = NULL,
-    inbound_total = NULL, outbound_total = NULL, firmware = NULL;
+UPDATE doorways SET fault = 0, view_code = 0, voltage_mv = NULL, last_report = NULL, dev_addr = NULL,
+    f_cnt = NULL, inbound_total = NULL, outbound_total = NULL, firmware = NULL;
 UPDATE alarms SET raised = NULL, clear_since = NULL, subject = NULL, body = NULL;
 COMMIT;

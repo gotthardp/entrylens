@@ -149,8 +149,8 @@ static void InjectUpdate(void)
 }
 #endif
 
-/* The firmware record (DESIGN.md Section 2.3.2). A tag without the version records (the first
- * boards) gets the whole NDEF message, the bootloader record blank until the next start. */
+/* The firmware record (DESIGN.md Section 2.3.2). If the tag has lost it, repairs the whole NDEF
+ * message, with the bootloader record blank until the next start. */
 static NfcStatus_t WriteFirmwareRecord(bool *changed)
 {
   char firmware[NFC_RECORD_MAX_LEN + 1U];

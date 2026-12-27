@@ -198,6 +198,56 @@ async fn fault_alarm_names_the_failed_sensors() {
 }
 
 #[tokio::test]
+async fn an_obstructed_view_neither_raises_nor_holds_the_fault_alarm() {
+    let pool = db::connect_in_memory().await.unwrap();
+    let now = local(&pool, "2026-06-10 12:00").await;
+    let (_, d) = layout(&pool, now).await;
+    let checker = checker(&pool, &["staff@museum.test"]);
+    let mailer = Recorder::default();
+    let report = |fault: i64, view_code: i64| {
+        sqlx::query("UPDATE doorways SET fault = ?, view_code = ? WHERE id = ?")
+            .bind(fault)
+            .bind(view_code)
+            .bind(d)
+            .execute(&pool)
+    };
+
+    // Obstructed, with every zone blind: only the web interface shows it.
+    report(0, 0xbf).await.unwrap();
+    checker.check(now).await.unwrap();
+    assert_eq!(state(&pool, "fault").await, (None, None, None));
+    let limits = Monitoring::default();
+    let shown = entrylens::occupancy::compute(&pool, &limits, now).await;
+    assert_eq!(shown.unwrap().failed_sensors, 1);
+    // Blind zones alone are only logged.
+    report(0, 0x3f).await.unwrap();
+    let shown = entrylens::occupancy::compute(&pool, &limits, now).await;
+    assert_eq!(shown.unwrap().failed_sensors, 0);
+
+    // With a hardware fault, the e-mail names only that.
+    report(2, 0x80).await.unwrap();
+    checker.check(now).await.unwrap();
+    alarms::send_pending(&pool, &mailer).await.unwrap();
+    let sent = mailer.take();
+    assert_eq!(sent.len(), 1);
+    assert!(
+        sent[0].1.contains("- → A: fault: distance sensor\n"),
+        "{}",
+        sent[0].1
+    );
+
+    // The hardware works again: the alarm clears after the period, still obstructed.
+    report(0, 0x80).await.unwrap();
+    checker.check(now + 60).await.unwrap();
+    assert_eq!(
+        state(&pool, "fault").await,
+        (Some(now), Some(now + 60), None)
+    );
+    checker.check(now + 60 + 3600).await.unwrap();
+    assert_eq!(state(&pool, "fault").await, (None, None, None));
+}
+
+#[tokio::test]
 async fn unsent_emails_are_retried_until_the_alarm_clears() {
     let pool = db::connect_in_memory().await.unwrap();
     let now = local(&pool, "2026-06-10 12:00").await;

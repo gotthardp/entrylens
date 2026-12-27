@@ -139,6 +139,7 @@ async fn uplink(pool: &SqlitePool, events: &Events, body: &[u8]) -> ApiResult<()
                     outward: counters.outward,
                 },
                 fault: counters.fault,
+                view: counters.view,
                 voltage_mv: counters.voltage_mv,
             };
             let stored = reports::store(pool, &report, crate::now()).await?;
@@ -178,10 +179,16 @@ fn log_report(report: &Report, stored: Option<Stored>) {
     };
     let doorway = stored.doorway;
     let counters = format!(
-        "inward {}, outward {}, fault {}, {} mV",
+        "inward {}, outward {}, fault {}, {}{} blind zones, {} mV",
         s.inward,
         s.outward,
         report.fault,
+        if report.view.obstructed() {
+            "view obstructed, "
+        } else {
+            ""
+        },
+        report.view.blind_zones(),
         report.voltage_mv.unwrap_or(0)
     );
     match stored.outcome {

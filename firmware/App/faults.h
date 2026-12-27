@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 /**
- * Fault code reported in each uplink (DESIGN.md Section 4.4). Bits may be set and cleared from
- * the main loop and from timer callbacks.
+ * Fault code reported in each uplink (DESIGN.md Section 4.4): the hardware faults; what disturbs
+ * the sensor's view is reported apart (view.h). Bits may be set and cleared from the main loop
+ * and from timer callbacks.
  */
 #ifndef FAULTS_H
 #define FAULTS_H

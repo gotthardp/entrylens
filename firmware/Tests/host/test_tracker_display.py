@@ -4,6 +4,7 @@
 import io
 import json
 import os
+import re
 import sys
 import tempfile
 import unittest
@@ -36,6 +37,15 @@ class ViewTest(unittest.TestCase):
         self.assertTrue(any("track[2]" in s and "(3.5,5.2) inner" in s and "h=1712mm" in s
                             for s in screen))
         self.assertEqual(view.bg, [2500] * 64)
+
+    def test_blind_zones_marked(self):
+        heights = [0] * 64
+        heights[2 * 8 + 5] = -1  # zone row 2, column 5: screen column 2, row 5 below the label
+        rows = tracker_display.height_grid_rows(heights, [-1] * 64, "h")
+        self.assertEqual([row.count("x") for row in rows], [0, 0, 0, 0, 0, 0, 1, 0, 0])
+        plain = re.sub("\033\\[[0-9;]*m", "", rows[6])
+        self.assertEqual(plain.split(), [".", ".", "x", ".", ".", ".", ".", "."])
+        self.assertEqual("".join(rows).count("."), 63)
 
     def test_background_kept_and_gaps_counted(self):
         view = tracker_display.View()
@@ -78,6 +88,22 @@ class ViewTest(unittest.TestCase):
         screen = view.line(frame_line(1, c=(12, 9, 0x82)))
         self.assertTrue(any("faults: \033[38;5;196mVL53L8CX, watchdog reset" in s
                             for s in screen))
+        screen = view.line(frame_line(1, c=(12, 9, 0x04)))
+        self.assertTrue(any("faults: \033[38;5;196mST25DV" in s for s in screen))
+        self.assertTrue(any("blind zones: -" in s for s in screen))
+        for blind, unclear, text in ((0, 0, "blind zones: 0"), (3, 4499, "blind zones: 3"),
+                                     (63, 4500, "blind zones: 63  "
+                                      + tracker_display.red("view obstructed"))):
+            frame = json.loads(frame_line(1))
+            frame.update(bl=blind, ob=unclear)
+            self.assertEqual(tracker_display.view_text(frame), text)
+        for still, unclear, text in ((431, 0, "still 29 s"), (0, 0, "still 0 s"),
+                                     (12, 1800, "obstacle 120 s"), (450, 600, "obstacle 40 s")):
+            frame = json.loads(frame_line(1))
+            frame.update(st=still, ob=unclear)
+            self.assertEqual(tracker_display.still_text(frame), text)
+        self.assertEqual([tracker_display.half(cy) for cy in (2.4, 3.4, 4.6)],
+                         ["outer", "middle", "inner"])
         bad = json.loads(frame_line(2))
         bad["c"] = [1, 2]
         self.assertIsNone(view.line(json.dumps(bad)))

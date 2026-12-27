@@ -9,14 +9,16 @@
 .bail on
 .mode box
 
+-- Without the rows that have only blind zones, from which nothing is derived.
 CREATE TEMP VIEW expected_occupancy(room, timestamp, count) AS
 WITH delta(room, t, delta) AS (
     SELECT d.inside_room, p.interval_end, p.inbound - p.outbound
     FROM passages p JOIN doorways d ON d.id = p.doorway
+    WHERE p.inbound + p.outbound > 0
     UNION ALL
     SELECT d.outside_room, p.interval_end, p.outbound - p.inbound
     FROM passages p JOIN doorways d ON d.id = p.doorway
-    WHERE d.outside_room IS NOT NULL
+    WHERE d.outside_room IS NOT NULL AND p.inbound + p.outbound > 0
 ),
 step(room, t, delta) AS (
     SELECT room, t, SUM(delta) FROM delta GROUP BY room, t

@@ -13,6 +13,9 @@ CREATE TABLE doorways (
     -- characters; NULL = none.
     note         TEXT    NULL,
     fault        INTEGER NOT NULL DEFAULT 0,  -- last fault code from the sensor; 0 = none
+    -- Last view code from the sensor (firmware DESIGN.md Section 4.4): bit 7 = view obstructed,
+    -- bit 6 unused, bits 0-5 = number of blind zones.
+    view_code    INTEGER NOT NULL DEFAULT 0,
     voltage_mv   INTEGER NULL,  -- last reported input voltage, mV; NULL before the first report
     last_report  INTEGER NULL,  -- Unix time of the last report; NULL before the first report
     -- The firmware version of the sensor, from its version uplink after each join; NULL before
@@ -40,6 +43,9 @@ CREATE TABLE passages (
     interval_end INTEGER NOT NULL,  -- Unix time, seconds; when the report arrived
     inbound      INTEGER NOT NULL CHECK (inbound  >= 0),
     outbound     INTEGER NOT NULL CHECK (outbound >= 0),
+    -- The report's number of blind zones; 63 also stands for all 64. A report without passages has
+    -- a row, with 0 in and out, only if it has blind zones.
+    blind_zones  INTEGER NOT NULL DEFAULT 0 CHECK (blind_zones BETWEEN 0 AND 63),
     UNIQUE (doorway, interval_end)  -- no duplicate intervals
 ) STRICT;
 

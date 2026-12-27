@@ -748,7 +748,7 @@ async fn doorways_are_validated_and_protect_their_rooms() {
 
     // Without any sensor report or passage yet.
     let status = json!({
-        "has_passages": false, "fault": 0, "voltage_mv": null, "last_report": null,
+        "has_passages": false, "fault": 0, "view_code": 0, "voltage_mv": null, "last_report": null,
         "firmware": null, "last_passage": null, "dev_addr": null, "f_cnt": null, "inbound_total": null,
         "outbound_total": null, "no_passage": true, "no_report": true, "low_voltage": false,
         "outdated_firmware": false
@@ -1082,7 +1082,7 @@ async fn passages_and_occupancy_are_served_in_pages() {
     assert_eq!(rows.len(), 100);
     assert_eq!(
         rows[0],
-        json!({ "interval_end": 1740844200, "inbound": 101, "outbound": 0 })
+        json!({ "interval_end": 1740844200, "inbound": 101, "outbound": 0, "blind_zones": 0 })
     );
     assert_eq!(rows[99]["inbound"], 2);
 
@@ -1098,7 +1098,7 @@ async fn passages_and_occupancy_are_served_in_pages() {
         (
             &passages,
             1740784800,
-            json!([{ "interval_end": 1740784200, "inbound": 1, "outbound": 0 }]),
+            json!([{ "interval_end": 1740784200, "inbound": 1, "outbound": 0, "blind_zones": 0 }]),
         ),
         (
             &occupancy,
@@ -1113,6 +1113,40 @@ async fn passages_and_occupancy_are_served_in_pages() {
         assert_eq!(status, StatusCode::OK, "{uri}");
         assert_eq!(rows, row, "{uri}");
     }
+
+    // The blind zones: with the passages of the same report, and in rows of their own, which count
+    // for the page's length.
+    sqlx::query(
+        "UPDATE passages SET blind_zones = 3 WHERE interval_end = 1740844200;
+         INSERT INTO passages (doorway, interval_end, inbound, outbound, blind_zones)
+         VALUES (?1, 1740844300, 0, 0, 63), (?1, 1740783900, 0, 0, 5)",
+    )
+    .bind(d)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let (_, rows) = call(&app, Method::GET, &passages, None).await;
+    let rows = rows.as_array().unwrap();
+    assert_eq!(rows.len(), 100);
+    assert_eq!(
+        rows[..2],
+        [
+            json!({ "interval_end": 1740844300, "inbound": 0, "outbound": 0, "blind_zones": 63 }),
+            json!({ "interval_end": 1740844200, "inbound": 101, "outbound": 0, "blind_zones": 3 }),
+        ]
+    );
+    assert_eq!(rows[99]["inbound"], 3);
+    let uri = format!("{passages}?before={}", rows[99]["interval_end"]);
+    let (_, rows) = call(&app, Method::GET, &uri, None).await;
+    assert_eq!(
+        rows,
+        json!([
+            { "interval_end": 1740784800, "inbound": 2, "outbound": 0, "blind_zones": 0 },
+            { "interval_end": 1740784200, "inbound": 1, "outbound": 0, "blind_zones": 0 },
+            { "interval_end": 1740783900, "inbound": 0, "outbound": 0, "blind_zones": 5 },
+        ])
+    );
+
     let (status, body) = call(&app, Method::GET, &format!("{passages}?before=x"), None).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
     assert!(body["error"].is_string());
@@ -1171,7 +1205,7 @@ async fn changes_are_announced() {
     assert_eq!(next_event(&mut stream, 1000).await, changed);
 
     // Stored sensor reports, but not duplicates.
-    let report = uplink(1, 1, "AAAAAgAAAAAAE2Y=").to_string();
+    let report = uplink(1, 1, "AAAAAgAAAAAAAxNm").to_string();
     chirpstack_event(&app, "up", Some("secret"), report.clone()).await;
     assert_eq!(next_event(&mut stream, 1000).await, changed);
     chirpstack_event(&app, "up", Some("secret"), report).await;
@@ -1356,9 +1390,10 @@ async fn chirpstack_events_store_reports() {
     )
     .await;
 
-    // Inward 2, outward 0, no fault, 4966 mV; then inward 5, outward 3, fault 0x82, 4950 mV.
-    let first = uplink(1, 1, "AAAAAgAAAAAAE2Y=").to_string();
-    let second = uplink(2, 1, "AAAABQAAAAOCE1Y=").to_string();
+    // Inward 2, outward 0, no fault, 3 blind zones, 4966 mV; then inward 5, outward 3, fault 0x82,
+    // view obstructed, 4950 mV.
+    let first = uplink(1, 1, "AAAAAgAAAAAAAxNm").to_string();
+    let second = uplink(2, 1, "AAAABQAAAAOCgBNW").to_string();
     for token in [None, Some("wrong")] {
         let (status, body) = chirpstack_event(&app, "up", token, first.clone()).await;
         assert_eq!(status, StatusCode::UNAUTHORIZED, "{token:?}");
@@ -1372,6 +1407,7 @@ async fn chirpstack_events_store_reports() {
     assert_eq!(status, StatusCode::NO_CONTENT);
     let (_, doorways) = call(&app, Method::GET, "/api/v1/doorways", None).await;
     assert_eq!(doorways[0]["voltage_mv"], 4966);
+    assert_eq!(doorways[0]["view_code"], 3);
     assert!(doorways[0]["last_report"].is_i64());
     assert_eq!(doorways[0]["has_passages"], false);
 
@@ -1379,6 +1415,7 @@ async fn chirpstack_events_store_reports() {
     assert_eq!(status, StatusCode::NO_CONTENT);
     let (_, doorways) = call(&app, Method::GET, "/api/v1/doorways", None).await;
     assert_eq!(doorways[0]["fault"], 0x82);
+    assert_eq!(doorways[0]["view_code"], 0x80);
     assert_eq!(doorways[0]["voltage_mv"], 4950);
     assert!(doorways[0]["last_passage"].is_i64());
     let session = ["dev_addr", "f_cnt", "inbound_total", "outbound_total"].map(|k| &doorways[0][k]);
@@ -1398,8 +1435,8 @@ async fn chirpstack_events_store_reports() {
 
     // Only logged: joins. Stored: the version uplink ("v1.2.3"), unless it is not a version.
     // Ignored: other events, other FPorts, uplinks with MAC commands only (without fPort and
-    // data), payloads of another length, unknown devices.
-    let mut unknown = uplink(3, 1, "AAAABgAAAAMAE1Y=");
+    // data), payloads of another length (here that of older firmware), unknown devices.
+    let mut unknown = uplink(3, 1, "AAAABgAAAAMAABNW");
     unknown["deviceInfo"]["devEui"] = json!("0011223344556677");
     let mut mac_only = uplink(3, 0, "");
     let fields = mac_only.as_object_mut().unwrap();
@@ -1421,7 +1458,7 @@ async fn chirpstack_events_store_reports() {
         ("up", uplink(3, 2, "AQI=")),
         ("up", uplink(3, 3, "AAAA")),
         ("up", mac_only),
-        ("up", uplink(3, 1, "AAAABgAAAAMAE1YA")),
+        ("up", uplink(3, 1, "AAAABgAAAAMAE1Y=")),
         ("up", unknown),
     ] {
         let (status, _) = chirpstack_event(&app, event, Some("secret"), body.to_string()).await;

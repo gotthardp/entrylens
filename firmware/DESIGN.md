@@ -191,8 +191,8 @@ The NFC antenna is not tested in production: step 7 checks the tag contents over
 
 Read-out protection keeps the firmware and the LoRaWAN session state from being read over SWD; it
 does not protect the AppKey in the NOR (Section 2.2). Reflashing needs a return to level 0, which
-erases the MCU flash; the NOR keeps the device data. The erase also resets the LoRaWAN DevNonce,
-so the device's DevNonces must then be flushed in ChirpStack before it can join (Section 4.3).
+erases the MCU flash; the NOR keeps the device data. The erase also resets the LoRaWAN DevNonce
+(Section 4.3).
 
 ## 3. Bootloader
 
@@ -217,26 +217,25 @@ installed.
    (Section 2.3.2) if it differs, and log it on the UART.
 3. If the staging area holds a valid image other than the installed one, install it (Section 3.3);
    if it holds the installed image, erase its first sector, so it is not checked at every start.
-4. Enter NFC recovery (Section 3.2) if the application slot holds no valid image, or if the reset
-   is a fast watchdog reset (Section 4.6), the first after an install or the third in a row.
+4. Enter NFC recovery (Section 3.2) if the application slot holds no valid image, or after the fast
+   watchdog resets of Section 4.6.
 5. Update the fast-reset count (Section 4.6) and start the operational firmware from its vector
    table.
 
-The bootloader keeps the fast-reset register (Section 4.6): before each start it sets the 10-min
-flag and the count of fast watchdog resets in a row, so a firmware that fails before its own
-start-up code still reaches recovery. It reads the reset flags without clearing them, so the
-operational firmware still sees them. An install sets an install mark, kept over other resets
-until the firmware has run 10 min, and clears the reset flags, which concern the replaced
-firmware. Entering recovery clears the reset flags and the count, as the firmware does not run
-to do so.
+The bootloader, not the firmware, sets the fast-reset register before each start, so a firmware that
+fails before its own start-up code still reaches recovery. It reads the reset flags without clearing
+them, so the operational firmware still sees them. An install sets an install mark, kept over other
+resets until the firmware has run 10 min, and clears the reset flags, which concern the replaced
+firmware. Entering recovery clears the reset flags and the count, as the firmware does not run to do
+so.
 
 ### 3.2 NFC recovery
 
 The bootloader writes `Firmware not running` into the tag's firmware record, enables the mailbox and
-waits for a full image (a patch from an empty image), with the messages of Section 4.7.2; a Start
-with a base version is refused as a wrong base. It applies the image into the staging area, checks
-it as the operational firmware does, answers, and installs it (Section 3.3). The LED blinks red at
-1 Hz while it waits, as long as needed, and at 5 Hz while it receives.
+waits, as long as needed, for a full image (a patch from an empty image), with the messages of
+Section 4.7.2; a Start with a base version is refused as a wrong base. It applies the image into the
+staging area, checks it as the operational firmware does, answers, and installs it (Section 3.3).
+The LED blinks red (Section 4.5).
 
 ### 3.3 Install
 
@@ -248,8 +247,7 @@ The first page is written last, so a power loss leaves the slot invalid; the sta
 valid until step 3, so the next start repeats the install.
 
 A 212 KB image takes about 7 s (2 KB page: erase 22 ms, program 42 ms), a 140 KB image about 5 s.
-The LED blinks red at 5 Hz meanwhile (Section 4.5). The UART log names each install, recovery and
-start, with the version.
+The UART log names each install, recovery and start, with the version.
 
 ## 4. Operational firmware
 
@@ -280,8 +278,8 @@ its image, header included, must fit the 212 KB slot, and the build checks this.
 
 A failure in step 6 or 7 sets a fault bit (Section 4.4); the device still joins and reports.
 
-In step 4 the tags of the first boards get the mailbox mode, the GPO setting and the whole NDEF
-message once, as their setup firmware did not write them; the bootloader's version then appears
+Step 4 also repairs the tag: if the mailbox mode, the GPO setting or the firmware record is missing,
+it writes them again, the record with the whole NDEF message; the bootloader's version then appears
 after the next start.
 
 ### 4.2 Counting
@@ -313,11 +311,11 @@ The device keeps no wall-clock time; the server times the passages by the arriva
 - Join retries follow the backoff of the LoRaWAN specification, so without a network the device
   may stay joining for hours.
 - An uplink is sent right after each join accept. After each uplink, the first change of the
-  passage counters or the fault code opens a 30 s wait, so a group walking through goes into one
-  frame. The next uplink is sent when that wait is over and 5 min have passed since the previous
-  uplink, whichever comes later; without a change it is sent 60 min after the previous one, so the
-  server can tell a quiet doorway from a silent sensor. After a quiet period a passage is reported
-  about 30 s later, in a busy period within 5 min.
+  passage counters, the fault code or the flag "view obstructed" opens a 30 s wait, so a group
+  walking through goes into one frame. The next uplink is sent when that wait is over and 5 min have
+  passed since the previous uplink, whichever comes later; without a change it is sent 60 min after
+  the previous one, so the server can tell a quiet doorway from a silent sensor. After a quiet
+  period a passage is reported about 30 s later, in a busy period within 5 min.
 - Duty cycle (EU868, 1 % per sub-band): the stack allows each band 36 s of airtime per sliding
   hour. At SF12 the counter uplink takes 1.5 s, so 12 uplinks an hour use 18 s. If the stack
   still reports the band blocked, the firmware waits until it is free and only then builds the
@@ -329,22 +327,24 @@ the session answers within 96 uplinks (ADR_ACK_LIMIT 64 plus ADR_ACK_DELAY 32). 
 count of uplinks since the last downlink reaches 96, the device rejoins. This takes 8 h at one
 uplink per 5 min, and 4 days at one per 60 min.
 
-A rejoin restarts the frame counter, which the server takes as a reboot, so the device also
-restarts its counters at zero when the rejoin starts. Passages counted during the rejoin go into
-the new session; those not reported before it are lost, as at a reboot.
+The counters restart at zero when the rejoin starts, as the server takes the new session, with its
+restarted frame counter, for a reboot (Section 4.2). Passages counted during the rejoin go into the
+new session; those not reported before it are lost.
 
 The stack keeps its context, including the DevNonce, in the last MCU flash page (0x0803F000),
 written once per join request. LoRaWAN 1.0.4 forbids reusing a DevNonce, so after a full chip
 erase ChirpStack refuses joins until the device's DevNonces are flushed.
 
-The uplink uses FPort 1 and is big-endian; a changed format takes a new FPort:
+The uplink uses FPort 1 and is big-endian; once sensors are installed, a changed format takes a new
+FPort:
 
 | Bytes | Field |
 |---|---|
 | 0-3  | Passages inward since start-up or rejoin |
 | 4-7  | Passages outward since start-up or rejoin |
-| 8    | Fault code, bit mask (Section 4.4); 0 = no fault |
-| 9-10 | Input voltage (+5V) in mV, measured through the ADC divider before each uplink; 0 if the measurement fails |
+| 8    | Fault code: hardware faults, bit mask (Section 4.4); 0 = no fault |
+| 9    | View code (Section 4.4): bit 7 = view obstructed, bit 6 = 0 (unused), bits 0-5 = number of blind zones |
+| 10-11 | Input voltage (+5V) in mV, measured through the ADC divider before each uplink; 0 if the measurement fails |
 
 After each join accept the device also sends its firmware version (ASCII, at most 32 bytes) on
 FPort 2.
@@ -355,7 +355,7 @@ change the firmware add their number and the last one, e.g. `1.3.0-2-g1a2b3c4`, 
 changes `-dirty`, so a development build never reads as a release; commits elsewhere in the
 repository leave the version as it is.
 
-### 4.4 Faults
+### 4.4 Faults and view
 
 | Bit | Component | Fault | Cleared |
 |---|---|---|---|
@@ -370,23 +370,34 @@ bit 1 stays clear and only the component at fault is reported.
 Bit 7 stays set long enough to be noticed, but does not keep the server's fault alarm raised until
 the device is next powered off.
 
-On a VL53L8CX fault, or when the P25Q40SH does not respond, the firmware fully resets the sensor,
-reloads the image and retries: every minute for 10 attempts, then hourly. An invalid image record
-is not retried.
+On bit 1, or when the P25Q40SH does not respond, the firmware fully resets the sensor, reloads the
+image and retries: every minute for 10 attempts, then hourly. An invalid image record is not
+retried.
 
 An invalid device configuration record has no bit, as the device cannot join to report it.
 
+The view code (`App/view.c`) reports what the surroundings do to the VL53L8CX, apart from the
+hardware faults, as the server sends e-mails only for those. The sensor keeps ranging and counting:
+
+- **View obstructed**: not clear for 5 min, until it is clear (TRACKER.md Section 4.1).
+- **Blind zones**: zones without a valid reading in more than a third of the frames of 10 s, e.g.
+  from strong sunlight or a dark floor. The tracker does not take them for an obstacle, so only
+  this number shows that people may be missed. Zones often flicker, i.e. lose a reading now and
+  then: that is not counted. The uplink carries the highest number since the last one sent, so a
+  short bad spell shows; 63 also stands for 64. A change triggers no uplink, and without ranging
+  (fault bit 0 or 1) nothing is counted. The pilot is to show whether a third is right; bit 6 is
+  kept for a limit on the number.
+
 ### 4.5 Status LED
 
-The LED patterns are listed for the users in the top-level README.md (Firmware). In the firmware's
-terms:
+The LED patterns are listed for the users in `../MANUAL.md` Section 4.1. In the firmware's terms:
 
 - Orange (red and green together) while joining, green once joined.
 - Steady red: no valid device configuration record (Section 4.1), or a VL53L8CX or P25Q40SH fault
   (bits 1 and 0, Section 4.4).
-- Alternating with red, 2 s each: another fault bit set (ST25DV04KC, watchdog reset; Section 4.4);
-  the other colour still shows the join state, as does the 5 Hz blinking of an NFC transfer
-  (Section 4.7.2).
+- Alternating with red, 2 s each: another fault bit set (ST25DV04KC, watchdog reset) or the view
+  obstructed (Section 4.4); the other colour still shows the join state, as does the 5 Hz blinking
+  of an NFC transfer (Section 4.7.2).
 - Red blinking: the bootloader's, at 1 Hz while it waits for a full image (Section 3.2), at 5 Hz
   while it receives or installs one (Sections 3.2 and 3.3).
 
@@ -410,17 +421,17 @@ is in a vendor header without a place for user code. This is accepted.
 
 The firmware reads and then clears the reset flags. A watchdog reset within 10 min of start-up is
 fast. An RTC backup register holds a flag set for the first 10 min of each run and the count of fast
-resets in a row, both kept by the bootloader (Section 3.1); any other reset restarts the count, and
-the firmware clears the register after 10 min of running. At the third fast reset in a
-row, or the first after an install, the bootloader enters NFC recovery instead of starting the
-firmware (Section 3.1): radio and sensor off, LED blinking red. This protects the stack's flash page
-and the join backoff.
+resets in a row, both set by the bootloader (Section 3.1); any other reset restarts the count, and
+the firmware clears the register after 10 min of running. At the third fast reset in a row, or the
+first after an install, the bootloader enters NFC recovery (Section 3.2) instead of starting the
+firmware, with the radio and the sensor off. This protects the stack's flash page and the join
+backoff.
 
 The UART log (hardware Section 4.4) shows start-up, join, uplinks, faults and each passage. It is
 for service only and has no fixed format.
 
 In a development build (CMake option DEVELOPMENT) the tracker also writes one JSON object per
-line for tracker_display.py (TRACKER.md Section 9), about 5.5 KB/s of the 11.5 KB/s UART.
+line for tracker_display.py (TRACKER.md Section 9), about 6.3 KB/s of the 11.5 KB/s UART.
 The CubeMX trace FIFO is raised to 4 KB, as a full FIFO drops lines; the JSON lines are sent
 unformatted, so the 512-byte format buffer stays.
 

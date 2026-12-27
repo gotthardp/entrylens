@@ -24,12 +24,13 @@
 #include "smtc_modem_api.h"
 #include "stm32_timer.h"
 #include "sys_app.h"
+#include "view.h"
 
 #define STACK_ID              0U  /* as in lora_app.c */
 #define COUNTERS_PORT         1U
 #define VERSION_PORT          2U
 #define VERSION_MAX_LEN       32U
-#define COUNTERS_LEN          11U
+#define COUNTERS_LEN          12U
 
 #ifdef APP_INJECT_FAST_UPLINKS
 /* Test build: an uplink every 30 s and short ADR_ACK limits, so the lost-network detection and
@@ -75,6 +76,7 @@ typedef struct
   uint32_t inward;
   uint32_t outward;
   uint8_t faults;
+  bool obstructed; /* the number of blind zones is no reason for an uplink */
 } Report_t;
 
 static UTIL_TIMER_Object_t check_timer;
@@ -142,6 +144,7 @@ static Report_t CurrentReport(void)
 
   Passages_Get(&r.inward, &r.outward);
   r.faults = Faults_Get();
+  r.obstructed = View_Obstructed();
   return r;
 }
 
@@ -150,7 +153,7 @@ static bool Changed(void)
   Report_t now = CurrentReport();
 
   return (now.inward != reported.inward) || (now.outward != reported.outward) ||
-         (now.faults != reported.faults);
+         (now.faults != reported.faults) || (now.obstructed != reported.obstructed);
 }
 
 /* Returns true, and waits, while the duty cycle leaves the band no time. */
@@ -205,6 +208,7 @@ static void SendCounters(void)
   uint32_t v5_mv = 0U;
   uint32_t vdda_mv = 0U;
   Report_t r = CurrentReport();
+  uint8_t view = View_Report();
 
   if (!Board_Read5V(&v5_mv, &vdda_mv))
   {
@@ -218,14 +222,16 @@ static void SendCounters(void)
   Bytes_PutBe32(&payload[0], r.inward);
   Bytes_PutBe32(&payload[4], r.outward);
   payload[8] = r.faults;
-  payload[9] = (uint8_t)(v5_mv >> 8);
-  payload[10] = (uint8_t)v5_mv;
+  payload[9] = view;
+  payload[10] = (uint8_t)(v5_mv >> 8);
+  payload[11] = (uint8_t)v5_mv;
 
   if (Request(COUNTERS_PORT, payload, sizeof(payload)))
   {
-    APP_LOG(TS_ON, VLEVEL_M, "Uplink: inward %u outward %u faults %u +5V %u mV VDDA %u mV\r\n",
-            (unsigned)r.inward, (unsigned)r.outward, (unsigned)r.faults, (unsigned)v5_mv,
-            (unsigned)vdda_mv);
+    APP_LOG(TS_ON, VLEVEL_M,
+            "Uplink: inward %u outward %u faults %u obstructed %u blind %u +5V %u mV VDDA %u mV\r\n",
+            (unsigned)r.inward, (unsigned)r.outward, (unsigned)r.faults, r.obstructed ? 1U : 0U,
+            (unsigned)(view & VIEW_BLIND_MAX), (unsigned)v5_mv, (unsigned)vdda_mv);
     requested = r;
     counters_pending = false;
     in_flight = FRAME_COUNTERS;
@@ -438,6 +444,7 @@ void Uplink_OnTxDone(bool sent)
     if (sent)
     {
       reported = requested;
+      View_Sent();
       checks_since_uplink = 0U;
       /* the checks and the heartbeat count from the last counter uplink */
       UTIL_TIMER_Stop(&check_timer);

@@ -119,8 +119,8 @@ static bool InstallPage(uint32_t n, uint32_t image_len)
 }
 
 /* Writes "<prefix> <value>" into the tag's version record (DESIGN.md Section 2.3.2) if it differs;
- * logged when written or failed. A tag without the record (the first boards) gets it from the
- * operational firmware. */
+ * logged when written or failed. If the tag has lost the record, the operational firmware repairs
+ * it. */
 static void WriteRecord(const char *prefix, size_t len, const char *value)
 {
   char text[NFC_RECORD_MAX_LEN + 1U];

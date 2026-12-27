@@ -16,8 +16,8 @@ pub struct Occupancy {
     pub total: i64,
     /// Rooms sorted by name.
     pub rooms: Vec<RoomOccupancy>,
-    /// Number of doorways whose sensor failed: it last reported a fault, or sent no report within
-    /// the configured period (also without a sensor).
+    /// Number of doorways whose sensor failed: it last reported a fault or an obstructed view, or
+    /// sent no report within the configured period (also without a sensor).
     pub failed_sensors: i64,
     /// Number of rooms whose occupancy exceeds their threshold.
     pub crowded_rooms: i64,

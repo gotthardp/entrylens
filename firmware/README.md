@@ -176,14 +176,18 @@ sensor would install it.
 `tracker_display.py` shows a development build's JSON lines (`TRACKER.md` Section 9):
 
 - Left grid: height above the background; hue by track slot, brightness by height (full at
-  800 mm), gray for zones without a track (unassigned or boundary), `.` for no height.
+  800 mm), gray for zones without a track (unassigned or boundary), `.` for no height, a red `x` for
+  a zone without a valid reading in this frame.
 - Right grid: background distance, red (near) to blue (far, 3 m), gray without one.
 - Both grids are transposed: screen rows are zone columns, so the crossing axis runs down the
   screen and the inner half (columns 4-7) is at the bottom.
-- One line per active track: slot, position, half, peak height, lost frames.
+- One line per active track: slot, position, half (`middle` within the margin around the midline),
+  peak height, lost frames.
 - Status: frame number, the device's inward and outward counters (as reported in uplinks) and
-  fault bits (in red when set), how long the scene has been still (the background learns closer
-  at 60 s), lines lost.
+  fault bits (in red when set), the blind zones in the last 10 s (DESIGN.md Section 4.4), how
+  long the image has been still (up to 60 s, when the background follows it), lines lost. While the
+  view is not clear, `obstacle` shows for how long instead of the still time, up to 300 s, when
+  `view obstructed` appears in red.
 - Network, from the stats line every 10 s: joined or joining, time since the last uplink and
   downlink, and uplinks since the last downlink. Downlink RSSI and SNR are not shown: the stack
   reports them only for application downlinks; the uplink signal is in ChirpStack.

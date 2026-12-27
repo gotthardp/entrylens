@@ -34,6 +34,7 @@ INWARD_AT_HIGH_COLUMNS = True   # as in App/tracker.c
 LOG_LINES = 15
 V5_MIN_MV, V5_MAX_MV = 4750, 5250   # +5V input range, as in the setup firmware
 FAULTS = {0: "NOR", 1: "VL53L8CX", 2: "ST25DV", 7: "watchdog reset"}  # DESIGN.md Section 4.4
+OBSTACLE_FRAMES = 4500  # as BG_OBSTACLE_FRAMES in App/tracker.c: then the view is obstructed
 
 RESET = "\033[0m"
 GAP = "      "
@@ -81,13 +82,17 @@ def dist_color(d, max_mm=MAX_DIST_MM):
 
 
 def height_grid_rows(heights, regions, label, width=4):
-    """Screen rows are zone columns (the crossing axis), screen columns are zone rows."""
+    """Screen rows are zone columns (the crossing axis), screen columns are zone rows. A red x is a
+    zone without a valid reading in this frame."""
     rows = [f"{label:<44}"]
     for col in range(8):
         parts = []
         for row in range(8):
             z = row * 8 + col
             h = heights[z]
+            if h < 0:
+                parts.append(red(" " * (width - 1) + "x"))
+                continue
             cell = f"{int(h):{width}d}" if h > 0 else " " * (width - 1) + "."
             parts.append(f"{track_height_color(regions[z], h)}{cell}{RESET}")
         rows.append(" ".join(parts))
@@ -107,7 +112,9 @@ def dist_grid_rows(values, label, width=4):
 
 
 def half(cy):
-    inner = (cy >= 4.0) if INWARD_AT_HIGH_COLUMNS else (cy < 4.0)
+    if abs(cy - 3.5) < 1.0:  # the margin, where a track stays in its half (TRACKER.md Section 7)
+        return "middle"
+    inner = (cy >= 3.5) if INWARD_AT_HIGH_COLUMNS else (cy < 3.5)  # zone centres are 0 to 7
     return "inner" if inner else "outer"
 
 
@@ -147,10 +154,24 @@ def counters_text(frame):
     return f"inward {inward}, outward {outward}  faults: {names}"
 
 
+def view_text(frame):
+    """What the uplinks report of the view (DESIGN.md Section 4.4): the blind zones, here of the
+    last 10 s, and in red when it is obstructed."""
+    if frame is None or "bl" not in frame:
+        return "blind zones: -"
+    text = f"blind zones: {frame['bl']}"
+    if frame.get("ob", 0) >= OBSTACLE_FRAMES:
+        text += "  " + red("view obstructed")
+    return text
+
+
 def still_text(frame):
-    """How long the scene has been still, towards learning closer at 60 s (TRACKER.md 4.1)."""
+    """How long the image has been still, up to 60 s: then the background follows it. While it
+    is not clear, for how long instead, up to 300 s, when it is obstructed (TRACKER.md 4.1)."""
     if frame is None or "st" not in frame:
         return "still -"
+    if frame.get("ob", 0) > 0:
+        return f"obstacle {frame['ob'] / 15:.0f} s"
     return f"still {frame['st'] / 15:.0f} s"
 
 
@@ -222,6 +243,8 @@ def valid_frame(frame):
                 and ("bg" not in frame or ints(frame["bg"], 64))
                 and ("c" not in frame or ints(frame["c"], 3))
                 and isinstance(frame.get("st", 0), int)
+                and isinstance(frame.get("ob", 0), int)
+                and isinstance(frame.get("bl", 0), int)
                 and isinstance(frame.get("tr", []), list)
                 and all(isinstance(t, dict) and ints([t["s"], t["cx"], t["cy"], t["h"]], 4)
                         and isinstance(t.get("lost", 0), int) for t in frame.get("tr", [])))
@@ -280,8 +303,8 @@ class View:
     def screen(self):
         """Screen lines: the last frame, or a note before the first, then status, load and log."""
         n = self.frame["n"] if self.frame else "-"
-        status = f"frame {n}  {counters_text(self.frame)}  {still_text(self.frame)}  " \
-                 f"lines lost: {self.missing}"
+        status = f"frame {n}  {counters_text(self.frame)}  {view_text(self.frame)}  " \
+                 f"{still_text(self.frame)}  lines lost: {self.missing}"
         load = f"{voltage_text(self.stats)}  {self.load}"
         if self.frame is None:
             return (["waiting for the first frame (development build ranging)", "", status,

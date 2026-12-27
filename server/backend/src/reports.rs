@@ -89,6 +89,26 @@ pub async fn store_firmware(
         .await
 }
 
+/// The view code of a sensor (firmware DESIGN.md Section 4.4): bit 7 = view obstructed, bit 6
+/// unused, bits 0 to 5 = number of blind zones.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct View(pub u8);
+
+impl View {
+    /// The bit of an obstructed view.
+    pub const OBSTRUCTED: u8 = 0x80;
+
+    pub fn obstructed(self) -> bool {
+        self.0 & Self::OBSTRUCTED != 0
+    }
+
+    /// The most zones of the 64 without a reading, on average over 10 s, since the previous
+    /// report; 63 also stands for 64.
+    pub fn blind_zones(self) -> u8 {
+        self.0 & 0x3f
+    }
+}
+
 /// The contents of a counter uplink.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Counters {
@@ -96,21 +116,24 @@ pub struct Counters {
     pub inward: u32,
     /// Passages outward since then.
     pub outward: u32,
-    /// Fault code, a bit mask; 0 = no fault.
+    /// Fault code, a bit mask of the hardware faults; 0 = no fault.
     pub fault: u8,
+    /// What the sensor sees.
+    pub view: View,
     /// Input voltage in mV; `None` if the sensor could not measure it (reported as 0).
     pub voltage_mv: Option<u16>,
 }
 
 impl Counters {
-    /// Decodes the 11-byte, big-endian payload; `None` for any other length.
+    /// Decodes the 12-byte, big-endian payload; `None` for any other length.
     pub fn decode(payload: &[u8]) -> Option<Self> {
-        let p: &[u8; 11] = payload.try_into().ok()?;
-        let voltage_mv = u16::from_be_bytes([p[9], p[10]]);
+        let p: &[u8; 12] = payload.try_into().ok()?;
+        let voltage_mv = u16::from_be_bytes([p[10], p[11]]);
         Some(Self {
             inward: u32::from_be_bytes([p[0], p[1], p[2], p[3]]),
             outward: u32::from_be_bytes([p[4], p[5], p[6], p[7]]),
             fault: p[8],
+            view: View(p[9]),
             voltage_mv: (voltage_mv != 0).then_some(voltage_mv),
         })
     }
@@ -192,6 +215,7 @@ pub struct Report {
     pub dev_eui: String,
     pub session: Session,
     pub fault: u8,
+    pub view: View,
     pub voltage_mv: Option<u16>,
 }
 
@@ -236,11 +260,12 @@ impl DoorwaySession {
 
 /// Stores a counter report received at `now` (Unix time): the doorway's sensor status and
 /// session, and its passages with the derived `occupancy` and `daily` rows, all in one
-/// transaction. `None` if no doorway has the report's DevEUI.
+/// transaction. `None` if no doorway has the report's DevEUI. A report without passages gets a
+/// `passages` row, but no derived ones, if it has blind zones: a blind sensor counts nobody.
 ///
-/// The passages are timed at `now`, but at least a second after the latest stored passage, so
-/// that they never arrive out of order (even if the clock steps back) and no two share a time:
-/// the `occupancy` and `daily` rows are then only ever appended to.
+/// The passages are timed at `now`, but at least a second after the latest stored row, so that
+/// they never arrive out of order (even if the clock steps back) and no two share a time: the
+/// `occupancy` and `daily` rows are then only ever appended to.
 pub async fn store(pool: &SqlitePool, report: &Report, now: i64) -> sqlx::Result<Option<Stored>> {
     // IMMEDIATE: concurrent reports wait for each other, rather than failing when the reading
     // transaction starts to write.
@@ -267,11 +292,12 @@ pub async fn store(pool: &SqlitePool, report: &Report, now: i64) -> sqlx::Result
 
     let s = &report.session;
     sqlx::query(
-        "UPDATE doorways SET fault = ?, voltage_mv = ?, last_report = ?, dev_addr = ?, f_cnt = ?,
-                inbound_total = ?, outbound_total = ?
+        "UPDATE doorways SET fault = ?, view_code = ?, voltage_mv = ?, last_report = ?, dev_addr = ?,
+                f_cnt = ?, inbound_total = ?, outbound_total = ?
          WHERE id = ?",
     )
     .bind(report.fault)
+    .bind(report.view.0)
     .bind(report.voltage_mv)
     .bind(now)
     .bind(&s.dev_addr)
@@ -282,20 +308,29 @@ pub async fn store(pool: &SqlitePool, report: &Report, now: i64) -> sqlx::Result
     .execute(&mut *tx)
     .await?;
 
-    if let Some((inbound, outbound)) = outcome.passages() {
-        let latest: Option<i64> = sqlx::query_scalar("SELECT MAX(interval_end) FROM passages")
-            .fetch_one(&mut *tx)
-            .await?;
-        let time = latest.map_or(now, |t| now.max(t + 1));
-        sqlx::query(
-            "INSERT INTO passages (doorway, interval_end, inbound, outbound) VALUES (?, ?, ?, ?)",
-        )
-        .bind(doorway.id)
-        .bind(time)
-        .bind(inbound)
-        .bind(outbound)
-        .execute(&mut *tx)
+    let passages = outcome.passages();
+    let blind_zones = report.view.blind_zones();
+    if passages.is_none() && blind_zones == 0 {
+        tx.commit().await?;
+        return Ok(Some(stored));
+    }
+    let latest: Option<i64> = sqlx::query_scalar("SELECT MAX(interval_end) FROM passages")
+        .fetch_one(&mut *tx)
         .await?;
+    let time = latest.map_or(now, |t| now.max(t + 1));
+    let (inbound, outbound) = passages.unwrap_or((0, 0));
+    sqlx::query(
+        "INSERT INTO passages (doorway, interval_end, inbound, outbound, blind_zones)
+         VALUES (?, ?, ?, ?, ?)",
+    )
+    .bind(doorway.id)
+    .bind(time)
+    .bind(inbound)
+    .bind(outbound)
+    .bind(blind_zones)
+    .execute(&mut *tx)
+    .await?;
+    if passages.is_some() {
         let (inbound, outbound) = (i64::from(inbound), i64::from(outbound));
         add_occupancy(
             &mut tx,

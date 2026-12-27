@@ -299,7 +299,7 @@ export interface components {
             f_cnt?: number | null;
             /**
              * Format: int64
-             * @description Fault code the sensor last reported; 0 = no fault.
+             * @description Fault code the sensor last reported, of its hardware; 0 = no fault.
              */
             fault: number;
             /** @description Firmware version the sensor reported after it last joined; `null` before. */
@@ -334,6 +334,12 @@ export interface components {
              * @description `null` for a doorway to the outside corridor.
              */
             outside_room?: number | null;
+            /**
+             * Format: int64
+             * @description View code the sensor last reported: bit 7 = view obstructed, bits 0 to 5 = number of
+             *     blind zones.
+             */
+            view_code: number;
             /**
              * Format: int64
              * @description Input voltage the sensor last reported, in millivolts; `null` before its first report.
@@ -390,8 +396,8 @@ export interface components {
             crowded_rooms: number;
             /**
              * Format: int64
-             * @description Number of doorways whose sensor failed: it last reported a fault, or sent no report within
-             *     the configured period (also without a sensor).
+             * @description Number of doorways whose sensor failed: it last reported a fault or an obstructed view, or
+             *     sent no report within the configured period (also without a sensor).
              */
             failed_sensors: number;
             /** @description Rooms sorted by name. */
@@ -415,8 +421,16 @@ export interface components {
              */
             timestamp: number;
         };
-        /** @description A passage interval of a doorway, as the sensor reported it. */
+        /**
+         * @description A passage interval of a doorway, as the sensor reported it; without passages only if the sensor
+         *     had blind zones.
+         */
         Passage: {
+            /**
+             * Format: int64
+             * @description The most zones without a reading during the interval; 63 also stands for all 64.
+             */
+            blind_zones: number;
             /**
              * Format: int64
              * @description People who went into the inside room.
@@ -778,7 +792,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description A page of the doorway's passage intervals, newest first: the 100 latest before the given time; empty after the oldest */
+            /** @description A page of the doorway's passage intervals, and of its reports with only blind zones, newest first: the 100 latest before the given time; empty after the oldest */
             200: {
                 headers: {
                     [name: string]: unknown;

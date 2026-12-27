@@ -6,7 +6,10 @@ import DoorwayForm from "../components/DoorwayForm";
 import RawTable from "../components/RawTable";
 import { exactSeconds } from "../time";
 
-/** The passage intervals of the doorway `id`, as its sensor reported them, newest first. */
+/**
+ * The passage intervals of the doorway `id`, as its sensor reported them, newest first; also the
+ * reports without passages in which it had blind zones.
+ */
 function RecentPassages(props: { id: number }) {
   return (
     <RawTable
@@ -21,6 +24,14 @@ function RecentPassages(props: { id: number }) {
         },
         { title: "In", dataIndex: "inbound", align: "right", width: 60 },
         { title: "Out", dataIndex: "outbound", align: "right", width: 60 },
+        {
+          title: "Blind zones",
+          dataIndex: "blind_zones",
+          align: "right",
+          width: 100,
+          // The sensor reports at most 63, also for all 64 zones.
+          render: (zones: number) => (zones === 63 ? "63+" : zones),
+        },
       ]}
     />
   );

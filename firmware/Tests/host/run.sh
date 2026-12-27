@@ -21,7 +21,7 @@ gcc -std=c11 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize
     $defs $incs -o "$out" \
     Tests/host/test_host.c Tests/host/test_fw.c Tests/host/test_mailbox.c \
     Tests/host/test_uplink.c Tests/host/test_nor_record.c Tests/host/fake_nor.c Tests/host/fake_board.c \
-    Board/crc.c Board/nfc_tag.c Board/hex.c AppSetup/rak_record.c App/tracker.c App/uplink.c \
+    Board/crc.c Board/nfc_tag.c Board/hex.c AppSetup/rak_record.c App/tracker.c App/uplink.c App/view.c \
     Board/fw_image.c Board/fw_mailbox.c Board/fw_receive.c Board/nor_record.c \
     "$out".*.o -lm
 "$out" Tests/data/rak_08037000.bin

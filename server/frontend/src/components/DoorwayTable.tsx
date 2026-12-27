@@ -13,13 +13,17 @@ const FAULTS: Record<number, string> = {
   7: "Restarted by the watchdog",
 };
 
-/** The descriptions of the bits set in a fault code; empty for 0 (no fault). */
-function faultText(code: number) {
+/** The bit of an obstructed view in the view code a sensor reports. */
+const VIEW_OBSTRUCTED = 0x80;
+
+/** The descriptions of the bits set in a fault code, and an obstructed view; empty for none. */
+function faultText(code: number, viewCode: number) {
   const faults = [];
   for (let bit = 0; bit < 8; bit++) {
     if (code & (1 << bit))
       faults.push(FAULTS[bit] ?? `Unknown fault ${1 << bit}`);
   }
+  if (viewCode & VIEW_OBSTRUCTED) faults.push("View obstructed");
   return faults.join(", ");
 }
 
@@ -80,10 +84,13 @@ export default function DoorwayTable() {
         {
           title: "Fault",
           key: "fault",
-          sorter: byNumber((d) => d.fault),
+          // An obstructed view after no fault, before the hardware faults.
+          sorter: byNumber((d) =>
+            d.fault !== 0 ? 1 + d.fault : d.view_code & VIEW_OBSTRUCTED ? 1 : 0,
+          ),
           render: (_, d) => (
             <span style={{ color: token.colorError }}>
-              {faultText(d.fault)}
+              {faultText(d.fault, d.view_code)}
             </span>
           ),
         },

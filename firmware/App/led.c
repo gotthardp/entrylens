@@ -2,10 +2,11 @@
 /**
  * Status LED (DESIGN.md Section 4.5): steady green when joined, steady orange (red and green)
  * while joining, steady red while a fault stops the counting (VL53L8CX or P25Q40SH). With another
- * fault bit set it alternates 2 s in the join colour and 2 s red. Each counted passage turns it
- * off for 0.5 s, with at least 0.2 s lit before the next one, so it keeps up with about 1.4
- * people a second; a passage blink takes priority over red. During an NFC transfer it blinks fast
- * in the join colour instead. A dark LED therefore means no power or no firmware running.
+ * fault bit set, or the view obstructed, it alternates 2 s in the join colour and 2 s red. Each
+ * counted passage turns it off for 0.5 s, with at least 0.2 s lit before the next one, so it keeps
+ * up with about 1.4 people a second; a passage blink takes priority over red. During an NFC
+ * transfer it blinks fast in the join colour instead. A dark LED therefore means no power or no
+ * firmware running.
  */
 #include "led.h"
 
@@ -15,6 +16,7 @@
 #include "faults.h"
 #include "main.h"
 #include "stm32_timer.h"
+#include "view.h"
 
 #define LED_TICK_MS             100U
 #define LED_FAULT_PERIOD_TICKS  40U /* 4 s: 2 s in the join colour, then 2 s red */
@@ -42,7 +44,8 @@ static void OnLedTick(void *context)
 
   (void)context;
   if (((faults & LED_NOT_COUNTING) != 0U) ||
-      ((faults != 0U) && (tick >= (LED_FAULT_PERIOD_TICKS - LED_FAULT_RED_TICKS))))
+      (((faults != 0U) || View_Obstructed()) &&
+       (tick >= (LED_FAULT_PERIOD_TICKS - LED_FAULT_RED_TICKS))))
   {
     red = true;
     green = false;
