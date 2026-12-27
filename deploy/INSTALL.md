@@ -1,7 +1,8 @@
 # Installation
 
 This document describes the recommended way to put Entrylens into operation at a museum, step by
-step, including the security hardening. It holds everything needed for the installation.
+step, including the security hardening. It holds everything needed for the installation. Running
+the installed system is described in [MANUAL.md](../MANUAL.md).
 
 
 ## Overview
@@ -28,8 +29,10 @@ the museum's private network:
 
 ## 1. Before you start
 
-- **Rooms to count**: a room is counted only if every doorway into it has a sensor; the occupancy
-  of a room with an unequipped doorway is wrong.
+- **Rooms to count**: a room is counted only if every doorway into it has a sensor; the occupancy of
+  a room with an unequipped doorway is wrong. The sensor is made for doorways that at most two
+  people pass side by side, and was tested on one 250 cm high and 130 cm wide; try a wider or higher
+  one before relying on it.
 - **Entrylens server**: a public Linux machine with Debian 13 or newer, a public DNS name, and an
   SSH login with a key.
 - **E-mail**: a separate mailbox for sending the alarms, with a login to its SMTP server; the
@@ -42,7 +45,8 @@ the museum's private network:
 - **Power at each doorway**: a 5 V SELV supply rated 500 mA to 2 A, and a two-wire cable of up to
   20 m with 0.33 mm2 (22 AWG) copper conductors; no copper-clad aluminium.
 - **Sensors**: built and set up in production, with a few spares, and the file `keys.csv` from
-  there, which holds each sensor's DevEUI and LoRaWAN key: keep it private and backed up.
+  there, which holds each sensor's DevEUI, i.e. its unique number, and LoRaWAN key: keep it private
+  and backed up.
 - **The Entrylens package**: `entrylens_<version>_amd64.deb`, [built](README.md#release-process) on
   the developer's computer.
 - **Phones**: the staff who will install and maintain the sensors use their own phones, with NFC,
@@ -156,22 +160,11 @@ The application itself, with its database.
      ```sh
      sudo sqlite3 /var/lib/entrylens/entrylens.db ".backup /root/entrylens.db"
      ```
-   - restoring a backup. The logins in it are deleted, as some may have been ended since, e.g. a
-     lost phone's; repeat the later changes of users and passwords:
-
-     ```sh
-     sudo systemctl stop entrylens
-     sudo rm -f /var/lib/entrylens/entrylens.db-wal /var/lib/entrylens/entrylens.db-shm
-     sudo install -o entrylens -g entrylens -m 640 <backup> /var/lib/entrylens/entrylens.db
-     sudo -u entrylens sqlite3 /var/lib/entrylens/entrylens.db \
-         "DELETE FROM sessions; DELETE FROM login_codes;"
-     sudo systemctl start entrylens
-     ```
    - a private copy of `/etc/entrylens.toml`, which holds the token;
    - monitoring of `/livez` and `/readyz` over HTTPS (e.g. in Zabbix): both answer with status 200
      while the Entrylens server works;
-   - new versions of Entrylens, which are not installed automatically: install the new package as in
-     step 1. It keeps the settings and the database.
+   - [MANUAL.md](../MANUAL.md), whose Sections 5 and 6 describe restoring a backup, upgrades, which
+     are not automatic, and the other tasks after the installation.
 
 ### 2.4 Caddy
 
@@ -345,8 +338,6 @@ If the app later shows "Update the app to <version>" at the top, tap it before w
 sensors: the app updates itself from the Entrylens server. The first time, allow Entrylens to
 install apps when Android shows the setting.
 
-If a phone is lost, end its login: `sudo -u entrylens entrylens user passwd <name>` on the Entrylens
-server sets a new password for its owner and ends all their logins.
 
 ### 5.2 Each doorway
 
@@ -364,6 +355,12 @@ server sets a new password for its owner and ends all their logins.
 6. Walk through the doorway: the LED goes dark for half a second for each person counted. The
    next report, within 5 minutes, shows the passage on the doorway's page in the web interface:
    walking into the inside room counts as in.
+7. Check the view. At 2.5 m the sensor sees a square of about 2 x 2 m on the floor. There must be
+   nothing with edges or thin parts in it, such as a plant or a railing, as it gives unsteady
+   readings. Leave it empty, with the door as it stands during opening hours, for 10 minutes: the
+   LED must stay steady green. If it alternates with red, the view is obstructed: remove what
+   disturbs it, or move the sensor. Then walk through once more: in the next report on the doorway's
+   page, "Blind zones" should be 0 or 1. Check it again on a sunny day.
 
 Test outside opening hours: the test passages stay in the statistics, and count in the occupancy
 until midnight.
@@ -389,16 +386,4 @@ until midnight.
 3. Check that the fault alarm has cleared: an hour after the last sensor works, the Entrylens
    server's log says "fault alarm cleared".
 4. Hand over to the staff: their accounts, the app on their phones, the spare sensors, whom to call
-   when a sensor fails, and the meaning of its status LED:
-
-   | LED | Meaning |
-   |---|---|
-   | Steady green | Counting, connected to the network |
-   | Steady orange | Counting, connecting to the network |
-   | Dark for half a second | One person counted |
-   | Green or orange alternating with red, 2 s each | Counting, but a fault was detected |
-   | Steady red | Not counting: a fault, or the sensor not set up |
-   | Green or orange blinking fast | Receiving a firmware update from the phone; counting pauses |
-   | Red blinking slowly | Waiting for a firmware from the phone |
-   | Red blinking fast | Receiving or installing a firmware; do not switch off |
-   | Off | No power |
+   when a sensor fails, and [MANUAL.md](../MANUAL.md) up to Section 4, printed.

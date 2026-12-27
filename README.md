@@ -21,10 +21,14 @@ Entrylens is a build-it-yourself people counter for museums and exhibitions. It 
 - **Low cost, no lock-in**: open hardware and software, no subscription; a sensor costs about
   USD 40 to build.
 
-A sensor above each doorway counts the people passing in and out and reports the counts over
-LoRaWAN to a [ChirpStack](https://www.chirpstack.io/) network server. The Entrylens server stores
-them, calculates the occupancy of each room and shows it in a web interface. A maintenance
-Android app assigns each sensor to its doorway and updates its firmware over NFC.
+A sensor above each doorway counts the people passing in and out and reports the counts, at most
+every 5 minutes, over LoRaWAN to a [ChirpStack](https://www.chirpstack.io/) network server. The
+Entrylens server stores them, calculates the occupancy of each room and shows it in a web
+interface. A maintenance Android app assigns each sensor to its doorway and updates its firmware
+over NFC.
+
+Using and maintaining an installed system, for the staff and the administrator, with
+troubleshooting, is described in [MANUAL.md](MANUAL.md).
 
 Commercial people counters mostly use stereo cameras or thermal sensors and claim 98 to 99 %
 accuracy, but cost ten times as much or more per doorway, often with a software subscription.
@@ -75,20 +79,6 @@ The operational firmware runs on every installed sensor:
 - **Firmware updates**: signed images over NFC from the Android app; a failed update can be
   repeated.
 
-The status LED of an installed sensor shows what it is doing:
-
-| LED | Meaning |
-|---|---|
-| Steady green | Counting, connected to the network |
-| Steady orange | Counting, connecting to the network |
-| Dark for half a second | One person counted |
-| Green or orange alternating with red, 2 s each | Counting, but a fault was detected (NFC tag, or a restart by the watchdog in the last 24 h) |
-| Steady red | Not counting: distance sensor or memory fault, or the sensor not set up |
-| Green or orange blinking fast | Receiving a firmware update from the phone; counting pauses |
-| Red blinking slowly | Firmware not running; waiting for a firmware from the phone |
-| Red blinking fast | Receiving or installing a firmware; do not switch off |
-| Off | No power, or the board not programmed |
-
 The setup firmware runs once on each new board, in production:
 
 - **Board test**: checks every component, including the distance sensor against a target; the LED
@@ -122,15 +112,14 @@ database, running on Linux:
 - **Deployment**: a `.deb` package for Debian, everything else from standard Debian packages; one
   settings file, one database file; health checks.
 
-Operation is described in [README.md](server/README.md), the requirements and architecture in
-[DESIGN.md](server/DESIGN.md).
+Configuration and development are described in [README.md](server/README.md), the requirements and
+architecture in [DESIGN.md](server/DESIGN.md).
 
 The server runs behind an HTTP proxy such as [Caddy](https://caddyserver.com/), which adds HTTPS and
 serves the app and firmware downloads. The server receives the sensor reports through the HTTP
 integration of a [ChirpStack](https://www.chirpstack.io/) network server, with any LoRaWAN EU868
-gateway. A gateway with ChirpStack built in, such as the
-[SenseCAP M2 Multi-Platform](https://www.seeedstudio.com/SenseCAP-Multi-Platform-LoRaWAN-Indoor-Gateway-SX1302-EU868-p-5471.html),
-needs no separate network server.
+gateway. A gateway with ChirpStack built in needs no separate network server, but it must be able to
+send over HTTPS; the SenseCAP M2 Multi-Platform cannot.
 
 ## Android app
 

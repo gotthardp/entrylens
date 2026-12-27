@@ -7,168 +7,31 @@ with the occupancy of the rooms, entry statistics and the status of the sensors.
 [Mozilla Public License 2.0](https://mozilla.org/MPL/2.0/).
 
 
-## Installation
+## Installation and operation
 
 The installation on a server, with the HTTPS proxy, is described step by step in
-[deploy/INSTALL.md](../deploy/INSTALL.md) Section 2.
+[deploy/INSTALL.md](../deploy/INSTALL.md) Section 2; users, backups, upgrades, logs, files and
+troubleshooting in [MANUAL.md](../MANUAL.md).
 
 The `.deb` package ([building](../deploy/README.md#release-process)), for Debian 13 or
 newer, installs the server as the systemd service `entrylens`, running as the user `entrylens`,
-enabled and started on installation; [Files](#files) lists what it uses. The server listens on
-`127.0.0.1:8080` only: a reverse proxy on the same host serves it over HTTPS.
-
-### Users
-
-Every user logs in. A viewer sees the Monitoring page; an administrator also the Configuration
-pages. The users are managed only on the server, as the user `entrylens`; the commands ask for the
-password (at least 12 characters) on the terminal:
-
-```sh
-sudo -u entrylens entrylens user add <name>            # a viewer
-sudo -u entrylens entrylens user add <name> --admin    # an administrator
-sudo -u entrylens entrylens user passwd <name>         # new password; ends their sessions
-sudo -u entrylens entrylens user remove <name>         # also ends their sessions
-sudo -u entrylens entrylens user list
-```
-
-As `root` without `sudo`, write `runuser -u entrylens --` instead of `sudo -u entrylens`. Do not run
-the commands as `root` itself, which could leave files that the server cannot write to.
+enabled and started on installation. The server listens on `127.0.0.1:8080` only: a reverse proxy on
+the same host serves it over HTTPS.
 
 
 ## Configuration
 
-`/etc/entrylens.toml` ([TOML](https://toml.io/)); all keys are optional, unknown keys stop the
-server. The installed file has the defaults below written out, except for the SMTP server: it is
-set to a mail server on the same host.
+The settings are in `/etc/entrylens.toml` ([TOML](https://toml.io/)), which describes each of them:
+[deploy/entrylens.toml](../deploy/entrylens.toml). All keys are optional, unknown keys stop the
+server. The installed file has the defaults written out, except for the SMTP server: it is set to a
+mail server on the same host, while the default is none.
 
-| Key        | Default                             | Description                                  |
-|------------|-------------------------------------|----------------------------------------------|
-| `listen`   | `"127.0.0.1:8080"`                  | Address and port of the web interface        |
-| `database` | `"/var/lib/entrylens/entrylens.db"` | SQLite database file                         |
-| `title`    | `"Entrylens"`                       | Name of the site, shown as "Entrylens / Name" |
+Environment variables:
 
-The `[monitoring]` section sets when the Configuration page highlights a doorway's sensor; without
-a report for `no_report_hours`, it also counts as failed in the Monitoring warnings and the fault
-alarm:
-
-| Key                | Default | Description                               |
-|--------------------|---------|-------------------------------------------|
-| `no_passage_hours` | `24`    | Hours without a detected passage          |
-| `no_report_hours`  | `6`     | Hours without a sensor report             |
-| `min_voltage`      | `4.5`   | Lowest acceptable input voltage, in volts |
-
-ChirpStack sends the sensors' events to the server with its HTTP integration. In the ChirpStack
-application, add the HTTP integration with:
-
-- Payload encoding: JSON
-- Event endpoint URL: `https://entrylens.example.org/api/v1/chirpstack`
-- Header `Authorization` with the value `Bearer <token>`, the token from the `[chirpstack]`
-  section
-
-The `[chirpstack]` section:
-
-| Key     | Default | Description                                                                 |
-|---------|---------|-----------------------------------------------------------------------------|
-| `token` | -       | Secret that ChirpStack sends with each event; events without it are refused |
-| `allow` | `[]`    | The only addresses ChirpStack may send from, e.g. `["192.0.2.10"]`; empty for any |
-
-The token must have at least 32 characters: generate it with e.g. `openssl rand -hex 32`.
-
-The `[http]` section:
-
-| Key                 | Default       | Description                                                                  |
-|---------------------|---------------|------------------------------------------------------------------------------|
-| `secure_cookies`    | `true`        | Session cookie over HTTPS only, and HSTS; off only without HTTPS              |
-| `trusted_proxy`     | `"127.0.0.1"` | The reverse proxy, whose `X-Forwarded-For` gives the client's address        |
-| `session_idle_days` | `14`          | Days after which an unused login ends                                        |
-| `session_max_days`  | `90`          | Days after which every login ends                                            |
-
-The `[alarm]` section sets up the alarms and their e-mails; without recipients the alarms are only
-logged:
-
-| Key                       | Default      | Description                                                    |
-|---------------------------|--------------|----------------------------------------------------------------|
-| `recipients`              | `[]`         | Who gets the e-mails, e.g. `["staff@museum.example"]`          |
-| `from`                    | -            | Sender, e.g. `"Entrylens <entrylens@museum.example>"`          |
-| `smtp_server`             | -            | Host name of the SMTP server                                   |
-| `smtp_tls`                | `"starttls"` | `"starttls"` (port 587), `"tls"` (465), or `"none"` (25), only for a relay on the same host or network |
-| `smtp_port`               | of `smtp_tls` | Port of the SMTP server                                       |
-| `smtp_user`, `smtp_password` | -         | Login at the SMTP server, if it needs one                      |
-| `link`                    | -            | Address of the web interface, linked from the e-mails; needed with recipients |
-| `occupancy_clear_minutes` | `60`         | Minutes every room must stay at or below its threshold before the occupancy alarm clears |
-| `fault_clear_minutes`     | `60`         | Minutes every sensor must report without a fault before the fault alarm clears |
-
-The configuration file holds the SMTP password and the ChirpStack token: it is readable only by
-root and the server (mode `640`).
-
-`ENTRYLENS_CONFIG` names another configuration file; `ENTRYLENS_DOWNLOADS` another folder than
-`/usr/share/entrylens` with the released firmware, whose version the sensors should run; `RUST_LOG`
-(default `info`, set in the systemd unit) the log level. Occupancy is counted from midnight in the
-server's time zone (`timedatectl`).
-
-
-## Operation
-
-```sh
-sudo systemctl status entrylens     # state
-sudo systemctl restart entrylens    # e.g. after changing the configuration
-journalctl -u entrylens             # logs
-```
-
-- **Upgrade**: copy the new package into `/tmp` on the server and run
-  `sudo apt install /tmp/entrylens_<version>_amd64.deb`; the service restarts and migrates the
-  database. The package also replaces the Android app and the firmware for download:
-  the app then offers its own update, and each sensor's when the phone taps it. The Configuration
-  page highlights the sensors that still have another firmware.
-- **Back up** while running, into a file only root can read, as it holds the password hashes too. Do
-  not copy the database file while the server runs.
-
-  ```sh
-  sudo sh -c 'umask 077; sqlite3 /var/lib/entrylens/entrylens.db ".backup <file>"'
-  ```
-- **Restore**, then repeat the later changes of users and passwords. The logins in the backup are
-  deleted, as some may have been ended since, e.g. a lost phone's.
-
-  ```sh
-  sudo systemctl stop entrylens
-  sudo rm -f /var/lib/entrylens/entrylens.db-wal /var/lib/entrylens/entrylens.db-shm
-  sudo install -o entrylens -g entrylens -m 640 <backup> /var/lib/entrylens/entrylens.db
-  sudo -u entrylens sqlite3 /var/lib/entrylens/entrylens.db \
-      "DELETE FROM sessions; DELETE FROM login_codes;"
-  sudo systemctl start entrylens
-  ```
-- **Failed logins** are throttled by the server and logged as warnings with the client's address,
-  e.g. `login as "admin" from 203.0.113.9 failed`. fail2ban, if installed, bans such
-  addresses in the firewall ([deploy/INSTALL.md](../deploy/INSTALL.md) Section 2.6).
-
-Removing the package keeps the database.
-
-### Files
-
-From the package:
-
-| Path                                        | Contents                                              |
-|---------------------------------------------|-------------------------------------------------------|
-| `/usr/bin/entrylens`                        | The server, with the web interface built in           |
-| `/etc/entrylens.toml`                       | Settings, with the ChirpStack token and any SMTP password |
-| `/var/lib/entrylens/`                       | The database `entrylens.db`, with its `-wal` and `-shm` files while the server runs; created by the service |
-| `/usr/share/entrylens/app/`, `/usr/share/entrylens/firmware/` | The Android app and the sensors' firmware, which Caddy serves for download, without a login |
-| `/usr/lib/systemd/system/entrylens.service` | The systemd service                                   |
-| `/usr/lib/sysusers.d/entrylens.conf`        | The system user `entrylens`                           |
-| `/etc/fail2ban/filter.d/entrylens.conf`, `/etc/fail2ban/jail.d/entrylens.conf` | The bans after failed logins |
-| `/usr/share/doc/entrylens/copyright`        | The license                                           |
-
-Set up during the installation ([deploy/INSTALL.md](../deploy/INSTALL.md) Section 2):
-
-| Path                                        | Contents                                              |
-|---------------------------------------------|-------------------------------------------------------|
-| `/etc/caddy/Caddyfile`                      | The HTTPS site                                        |
-| `/etc/postfix/main.cf`, `/etc/postfix/sasl_passwd` | The e-mail relay, and its password             |
-| `/etc/fail2ban/jail.d/entrylens.local`     | The address exempt from the bans                      |
-| `/etc/ssh/sshd_config.d/10-entrylens.conf`  | SSH login only with a key, not as `root`              |
-| `/etc/apt/apt.conf.d/52entrylens`           | The automatic restart after updates                   |
-
-The logs are in the systemd journal.
+- `ENTRYLENS_CONFIG`: another configuration file.
+- `ENTRYLENS_DOWNLOADS`: another folder than `/usr/share/entrylens` with the released firmware,
+  whose version the sensors should run.
+- `RUST_LOG`: the log level, by default `info`, set in the systemd unit.
 
 
 ## Development

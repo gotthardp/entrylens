@@ -339,4 +339,4 @@ Update button, as "Install firmware", sends the full image. After an update this
 
 A firmware that runs but cannot receive an update needs a reflash over SWD (firmware DESIGN.md
 Section 2.4), so each release's update receive is tested on a bench sensor before rollout (firmware
-README "Releasing", step 5).
+README "Releasing", step 4).
