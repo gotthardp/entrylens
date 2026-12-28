@@ -15,7 +15,7 @@ Design: [DESIGN.md](DESIGN.md); hardware: [../hardware/DESIGN.md](../hardware/DE
 
 ```sh
 sudo apt install gcc-arm-none-eabi cmake ninja-build openocd python3 python3-serial \
-    python3-venv rsync
+    python3-cryptography python3-venv rsync
 ```
 
 A CMSIS-DAP probe (DAPLink) on the SWD connector; it also provides the service UART
@@ -217,21 +217,35 @@ replay the file from WSL under `/mnt/c`.
 
 ## Setting up a board
 
-With 5.0 V, the probe, and a flat target at `APPSETUP_TARGET_MM` in front of the VL53L8CX (liner
-removed):
+One command turns a new board into a finished sensor. It needs the setup firmware (`make debug`)
+and a release made with `make publish`, whose bootloader is still in `build/Release/`. With 5.0 V,
+the probe, and a flat target at `APPSETUP_TARGET_MM` in front of the VL53L8CX (liner removed):
 
 ```sh
 tools/setup_board.py
 ```
 
-It flashes the setup firmware, shows the log and evaluates it in about 20 s. Exit code 0: pass,
-1: board failed, 2: station problem, including a development build. The LED shows mostly green
-on pass, steady red on fail. Options: `--port` (default `/dev/ttyACM0`), `--elf`
-(`build/Debug/appsetup.elf`), `--data-dir` (`~/entrylens-station`), `--dev` (accept a
-development build).
+1. It checks the release's signature, and that the bootloader has the same key and version.
+2. It flashes the setup firmware, shows the log and evaluates it in about 20 s. The LED shows
+   mostly green on pass, steady red on fail. A failed board is not programmed.
+3. It erases the MCU's flash, programs the bootloader and the release, and sets the boot options
+   and the read-out protection.
+4. It asks to disconnect the board's power and connect it again, twice: first to check that the
+   release starts and that the flash can no longer be read, then to start the sensor again, which
+   this check stops.
+
+Exit code 0: pass, 1: board failed, 2: station problem, including a development build. Options:
+
+- `--test-only`: stops after the test (step 2).
+- `--unprotect`: sets up a protected board again; it erases the flash first. Flush the device's
+  DevNonces in ChirpStack afterwards if it has joined before.
+- `--dev`: accepts development builds and a release signed with the development key, `dev.pub`.
+- `--port` (default `/dev/ttyACM0`), `--elf` (`build/Debug/appsetup.elf`), `--bootloader`
+  (`build/Release/appboot.elf`), `--release-dir` (`../deploy/releases/firmware`), `--public`
+  (`release.pub`), `--data-dir` (`~/entrylens-station`).
 
 The data directory gets the logs (`logs/<DevEUI>/`, without keys) and `keys.csv` with each
-device's LoRaWAN key and the run's result; register only keys of passed boards.
+device's LoRaWAN key and the test's result; register only devices whose run ended with PASS.
 **Keep `keys.csv` private and backed up.**
 
 

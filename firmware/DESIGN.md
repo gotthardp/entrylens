@@ -175,7 +175,7 @@ at installs and recoveries, not at every start, which repeated resets could mult
 ### 2.4 Production sequence
 
 The fixture supplies 5.0 V, connects SWD and the service UART, and holds a flat target at a known
-distance in front of the VL53L8CX.
+distance in front of the VL53L8CX. `tools/setup_board.py` does steps 1 to 3.
 
 1. Flash the setup firmware without a full erase (keeps RAK's record).
 2. Wait for the result on the status LED (Section 2.1, step 10). The station stores the UART log
@@ -183,9 +183,11 @@ distance in front of the VL53L8CX.
    with the result.
 3. If the LED shows pass: set option bytes nSWBOOT0 = 0, nBOOT0 = 1 (hardware Section 4.3), erase
    fully, program the bootloader and the signed release image and set read-out protection
-   level 1. Otherwise the board goes to repair; its log names the failed steps.
-4. Register the device on the network server from the key database (`../deploy/INSTALL.md`) and check
-   that it joins, which covers the radio and antenna path.
+   level 1. Reconnect the power, which loads the options, and check that the release starts and
+   that the flash cannot be read over SWD; reconnect the power again, as this check stops the
+   firmware. If the LED shows fail, the board goes to repair; its log names the failed steps.
+4. Register the device on the network server from the key database (`../docs/installation.md`) and
+   check that it joins, which covers the radio and antenna path.
 
 The NFC antenna is not tested in production: step 7 checks the tag contents over I2C only.
 
@@ -390,7 +392,8 @@ hardware faults, as the server sends e-mails only for those. The sensor keeps ra
 
 ### 4.5 Status LED
 
-The LED patterns are listed for the users in `../MANUAL.md` Section 4.1. In the firmware's terms:
+The LED patterns are listed for the users in `../docs/user-guide.md` "Checking a sensor by its LED".
+In the firmware's terms:
 
 - Orange (red and green together) while joining, green once joined.
 - Steady red: no valid device configuration record (Section 4.1), or a VL53L8CX or P25Q40SH fault

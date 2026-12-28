@@ -1,10 +1,12 @@
-# Manual
+# User guide
 
-This manual describes how to use and maintain an installed Entrylens. The installation is described
-in [deploy/INSTALL.md](deploy/INSTALL.md), called INSTALL.md below.
+This guide describes how to use and maintain an installed Entrylens. The installation is described
+in the [installation guide](installation.md).
 
 
-## 1. How the system works
+## Understanding the system
+
+### How people are counted
 
 A small sensor above each doorway looks down and measures distances, without taking images, and
 counts the people who pass under it in each direction. It needs only power: it reports its counts by
@@ -14,35 +16,38 @@ Entrylens server.
 The server adds up who entered and who left each room, shows the result in a web interface, and
 sends an e-mail when a room gets crowded or a sensor fails.
 
+### User roles
+
 Everybody logs in with their own account, which has one of two roles:
 
-- A **viewer** watches the occupancy (Section 2).
-- An **administrator** can also set up the rooms and doorways, and install and update the sensors
-  with an Android app (Sections 4 and 5).
+- A **viewer** [watches the occupancy](#watching-the-occupancy).
+- An **administrator** can also [add rooms and doorways](#adding-rooms-and-doorways), and install
+  and [maintain the sensors](#maintaining-the-sensors) with an Android app.
 
-The accounts themselves are managed on the server, by whoever maintains it (Sections 5.3 and 6).
+The accounts themselves are [managed](#managing-users) on the server, by whoever [maintains the
+server](#maintaining-the-server).
 
 
-## 2. Watching the occupancy
+## Watching the occupancy
 
-### 2.1 Seeing how many people are inside
+### Seeing how many people are inside
 
 Open the server's address in a browser and log in. The Monitoring page shows the **occupancy** of
 each room, i.e. those who entered since midnight less those who left, and the **total occupancy** of
 all rooms. A passage shows after about 30 seconds, in a busy doorway within 5 minutes; the page
 updates by itself. If a red box "Not updated since ..." stays for more than a few minutes, the
-numbers are old: see Section 3.8.
+numbers are old: [the internet or the server is down](#the-internet-or-the-server-is-down).
 
 Everybody counts, also the staff, guided tours and the cleaning. The occupancy is an estimate, as
-small errors add up during the day (Section 3.1).
+small errors add up during the day and [the numbers become wrong](#the-numbers-are-wrong).
 
-### 2.2 Estimating the number of visitors
+### Estimating the number of visitors
 
 The **entries today** of the room that visitors enter first are the best estimate. They are not
 exact, as who comes back is counted again. The **room entries today**, next to the total, are the
 lowest and the highest entries of a room.
 
-### 2.3 Looking at the history
+### Looking at the history
 
 The chart shows today, or other days chosen above it. The thick black line is the total occupancy.
 Each room has its own colour, which also marks its numbers in the list of rooms: a solid line is its
@@ -52,29 +57,32 @@ range longer than a month shows each day's highest occupancy and its entries.
 Click a number in the list of rooms, or the total, to show or hide its line; a room shows either its
 occupancy or its entries.
 
-### 2.4 Responding to a crowded room
+### Responding to a crowded room
 
-A large group of people in a room may need extra support. When a room is over its threshold (Section
-5.1), the page therefore shows a **red bell**, and a **warning sign** next to the room's occupancy,
-and the **occupancy alarm** e-mail names the crowded rooms. Look at the room before sending
-somebody, as the number may have drifted (Section 3.1).
+A large group of people in a room may need extra support. When a room is over its threshold, set
+when [adding the room](#adding-rooms-and-doorways), the page therefore shows a **red bell**, and a
+**warning sign** next to the room's occupancy, and the **occupancy alarm** e-mail names the crowded
+rooms. Look at the room before sending somebody, as the [number may be
+wrong](#the-numbers-are-wrong).
 
 The e-mail is sent once: while the alarm lasts, another crowded room sends none. The alarm ends,
 without an e-mail, when no room has been crowded for an hour.
 
-### 2.5 Responding to a failed sensor
+### Responding to a failed sensor
 
 The **red bell** also shows when a sensor has failed, and a **red number** next to a room's name
-tells how many of its doorways are affected; the room's occupancy may be wrong (Section 3). The
-**fault alarm** e-mail names the doorways whose sensor has a fault, sends no reports, or is missing.
-It is sent once as well, and the alarm ends when all sensors have worked for an hour.
+tells how many of its doorways are affected; the [room's numbers may be
+wrong](#the-numbers-are-wrong). The **fault alarm** e-mail names the doorways whose sensor has a
+fault, sends no reports, or is missing. It is sent once as well, and the alarm ends when all sensors
+have worked for an hour.
 
-Look at the sensor's LED (Section 4.1), or let an administrator look up the fault (Section 4.2).
+[Check the sensor by its LED](#checking-a-sensor-by-its-led), or let an administrator [check it in
+the web interface](#checking-the-sensors-in-the-web-interface).
 
 
-## 3. What can go wrong
+## Solving problems
 
-### 3.1 The numbers are wrong
+### The numbers are wrong
 
 The sensors miss or miscount a few people in a hundred. These errors add up, so the occupancy drifts
 during the day and can even become negative, until it starts from 0 again at midnight. When the
@@ -89,14 +97,15 @@ Larger errors have another cause:
 - **One room is always too high or too low**: one of its doorways does not count, or counts the
   wrong way. Walk through each into the room where its sensor is mounted; the next report on the
   doorway's page must show it as "In". If it shows "Out", the sensor is on the wrong side of the
-  door frame or on the wrong doorway (Section 5.2).
-- **Only at some times of the day**: probably the sun shines into the sensor's view (Section 3.3).
-- **Passages when nobody is there**: something moves under the sensor (Section 3.2). If you find
-  nothing, tell the developer the doorway and the times.
-- **The day does not start at midnight**: the server has the wrong time zone. Correct it (INSTALL.md
-  Section 2.1) and restart Entrylens.
+  door frame or on the wrong doorway: [correct the doorway](#correcting-a-doorway).
+- **Only at some times of the day**: probably [the sensor has blind
+  zones](#the-sensor-has-blind-zones), because the sun shines into its view.
+- **Passages when nobody is there**: something moves under the sensor and [obstructs the
+  view](#the-view-is-obstructed). If you find nothing, tell the developer the doorway and the times.
+- **The day does not start at midnight**: the server has the wrong time zone. Correct it in
+  [Debian](installation.md#debian) and restart Entrylens.
 
-### 3.2 The view is obstructed
+### The view is obstructed
 
 A sensor needs a clear view of the floor under it, a square of about 2 x 2 m. Things with edges or
 thin parts, such as a ladder, a plant or a railing, confuse it, and so do people who stay there.
@@ -109,7 +118,7 @@ Look for what is new under the sensor and remove it, or move the sensor a little
 view empty for two minutes. If the LED does not become steady, unplug the sensor and plug it in
 again.
 
-### 3.3 The sensor has blind zones
+### The sensor has blind zones
 
 The sensor divides its view into 64 small squares, called **zones**, each about 25 x 25 cm on the
 floor, and measures the height of what is in each. A zone is blind when it often gives no reading,
@@ -121,7 +130,7 @@ Only the page of the doorway shows the number of blind zones.
 If there is more than one, look for dark or shiny things and patches of sunlight under the sensor.
 Remove or shade them, or move the sensor a little.
 
-### 3.4 The sensor hardware fails
+### The sensor hardware fails
 
 With some faults, the sensor does **not count**, and its LED is steady red. It mostly tries to
 recover by itself:
@@ -137,11 +146,11 @@ With another, the sensor **goes on counting**, and its LED alternates with red:
 In both cases the web interface shows the red bell, and on the Configuration page the fault as named
 above, and the fault alarm e-mail is sent.
 
-If the LED is steady red, unplug the sensor for 10 seconds, and replace it if it is red again after
-a minute (Section 4.5). If the NFC tag failed and the fault stays, replace the sensor when
+If the LED is steady red, unplug the sensor for 10 seconds, and [replace it](#replacing-a-sensor) if
+it is red again after a minute. If the NFC tag failed and the fault stays, replace the sensor when
 convenient.
 
-### 3.5 The sensor firmware stops
+### The sensor firmware stops
 
 When the firmware stops, the sensor restarts it by itself and goes on counting; only the passages
 not reported yet are lost. The LED alternates with red and the web interface shows the red bell and
@@ -151,10 +160,10 @@ When the firmware does not start again, the sensor does not count, and its LED b
 sensor that was never set up does not count either; its LED is steady red. Neither sends reports, so
 the red bell and the e-mail come after 6 hours.
 
-If "Restarted by the watchdog" returns, tell the developer. If the LED blinks red slowly, install
-the firmware (Section 4.7). Replace a sensor that was never set up.
+If "Restarted by the watchdog" returns, tell the developer. If the LED blinks red slowly, [install
+the firmware](#updating-the-sensor-firmware). Replace a sensor that was never set up.
 
-### 3.6 A sensor has no power
+### A sensor has no power
 
 People pass uncounted, and the passages not reported yet are lost. The LED is off. When no report
 has come for 6 hours, the web interface shows the red bell, and the fault alarm e-mail is sent.
@@ -164,7 +173,7 @@ stop. Only the Configuration page warns about it, by the voltage in red.
 
 Check the supply and the cable. If the LED is off although the sensor has power, replace the sensor.
 
-### 3.7 A sensor has no network
+### A sensor has no network
 
 The gateway is down, or one sensor does not reach it. The sensor goes on counting, and its next
 report brings the passages up to date. Only after a long time are some lost: after 96 reports
@@ -177,83 +186,92 @@ gateway is down, more and more sensors are shown as failed, but the e-mail is se
 first of them.
 
 If all sensors have no network, check the gateway and its power. A new gateway needs all sensors
-registered (INSTALL.md Section 3); then unplug each and plug it in again, so that it joins at once.
-If only one has none, it may not be registered in ChirpStack, or the radio signal is too weak there:
-see Section 6.8.
+[registered](installation.md#registering-the-sensors); then unplug each and plug it in again, so
+that it joins at once. If only one has none, it may not be registered in ChirpStack, or the radio
+signal is too weak there: [trace its reports](#tracing-a-sensors-reports).
 
-### 3.8 The internet or the server is down
+### The internet or the server is down
 
 The occupancy is not updated meanwhile, but the sensors go on counting, and their next reports bring
 the passages up to date. Nothing is lost, but the history shows these passages late.
 
 When the server or your own internet connection is down, the page does not open or shows the red box
 "Not updated since ...". While the server is down, it sends no e-mails, so the museum's IT should
-monitor it (INSTALL.md Section 2.3).
+[monitor it](installation.md#backup-and-monitoring).
 
 When only the gateway has no internet, or the server refuses its reports, e.g. because their token
-(a shared password) does not match, the page opens, but no sensor reports, which shows after 6 hours
-as in Section 3.7. The LEDs stay green.
+(a shared password) does not match, the page opens, but no sensor reports, which shows after 6
+hours, as when [a sensor has no network](#a-sensor-has-no-network). The LEDs stay green.
 
 If the page does not open, try it from another network, e.g. on a phone without the museum's Wi-Fi.
 If it opens there, the cause is the museum's network, or a ban after failed logins; otherwise it is
-the server (Section 6.7). If the page opens but no sensor reports, check the gateway's internet
-connection, then trace the reports (Section 6.8).
+the server: [check the web interface](#checking-the-web-interface). If the page opens but no sensor
+reports, check the gateway's internet connection, then [trace the
+reports](#tracing-a-sensors-reports).
 
-### 3.9 The alarm e-mails do not arrive
+### The alarm e-mails do not arrive
 
 The mailbox or the server's e-mail relay does not work, or the e-mails end up as spam. Nothing warns
-about it, except a red bell without an e-mail. That is normal, though, for an obstructed view
-(Section 3.2), or while an earlier alarm still lasts (Section 2.4).
+about it, except a red bell without an e-mail. That is normal, though, for an [obstructed
+view](#the-view-is-obstructed), or while an earlier alarm of a [crowded
+room](#responding-to-a-crowded-room) or a [failed sensor](#responding-to-a-failed-sensor) still
+lasts.
 
-Section 6.9 describes how to find the cause.
+To find the cause, [check the alarm e-mails](#checking-the-alarm-e-mails).
 
 
-## 4. Maintaining the sensors
+## Maintaining the sensors
 
 A sensor shows its state in three ways: by its LED, in the web interface, and in the Android app,
 which also assigns and updates it. Work on the sensors when nobody passes: meanwhile people are not
 counted, and a sensor that restarts loses the passages it has not reported yet.
 
-### 4.1 Checking a sensor by its LED
+### Checking a sensor by its LED
 
 The light on each sensor shows whether it is counting and connected, and whether errors occurred:
 
 - **Steady green**: counting and connected.
-- **Steady orange**: counting, but not connected; normal for a few minutes after power-on (Section
-  3.7).
+- **Steady orange**: counting, but [not connected](#a-sensor-has-no-network); normal for a few
+  minutes after power-on.
 - **Dark for half a second**: one person was counted.
-- **Green or orange alternating with red**: counting, but with an obstructed view or a fault
-  (Sections 3.2, 3.4 and 3.5).
-- **Steady red**: not counting (Sections 3.4 and 3.5).
-- **Off**: no power (Section 3.6).
+- **Green or orange alternating with red**: counting, but [the view is
+  obstructed](#the-view-is-obstructed), [the hardware failed](#the-sensor-hardware-fails) or [the
+  firmware stopped](#the-sensor-firmware-stops).
+- **Steady red**: not counting, because [the hardware failed](#the-sensor-hardware-fails) or [the
+  firmware stopped](#the-sensor-firmware-stops).
+- **Off**: [no power](#a-sensor-has-no-power).
 
-During a firmware update (Section 4.7):
+During a [firmware update](#updating-the-sensor-firmware):
 
 - **Green or orange blinking fast**: receiving the firmware; counting pauses.
 - **Red blinking fast**: receiving or installing the firmware. Do not switch it off.
 - **Red blinking slowly**: not counting, waiting for a firmware.
 
-### 4.2 Checking the sensors in the web interface
+### Checking the sensors in the web interface
 
 The Configuration page, opened with the gear on the Monitoring page, lists the doorways and shows in
 red what needs attention. Look there from time to time, as not everything sends an e-mail:
 
-- **Fault**: see Sections 3.2, 3.4 and 3.5.
-- **Voltage** below 4.5 V: see Section 3.6.
-- **Firmware** not the latest: update it (Section 4.7).
+- **Fault**: [the view is obstructed](#the-view-is-obstructed), [the hardware
+  failed](#the-sensor-hardware-fails) or [the firmware stopped](#the-sensor-firmware-stops).
+- **Voltage** below 4.5 V: check the [sensor's power](#a-sensor-has-no-power).
+- **Firmware** not the latest: [update it](#updating-the-sensor-firmware).
 - **Last passage** over 24 hours ago: normal when the museum is closed; otherwise walk through and
   check that the LED goes dark.
-- **Last report** over 6 hours ago: see Sections 3.6, 3.7 and 3.8.
+- **Last report** over 6 hours ago: the sensor has [no power](#a-sensor-has-no-power) or [no
+  network](#a-sensor-has-no-network), or the [internet or the server is
+  down](#the-internet-or-the-server-is-down).
 
-These limits can be changed in the settings (Section 6.5). The page of a doorway, opened with its
-edit button, lists the passages and blind zones of each report; that of a room, on the "Rooms" tab,
-its occupancy over time.
+These limits can be changed in the [settings](#changing-the-settings). The page of a doorway, opened
+with its edit button, lists the passages and blind zones of each report; that of a room, on the
+"Rooms" tab, its occupancy over time.
 
-### 4.3 Using the app
+### Using the app
 
-The Android app is for work at the doorway: it shows the state of a sensor, assigns it to its
-doorway (Section 4.4), and updates its firmware (Section 4.7). It needs a phone with NFC, set up as
-in Section 5.4, and an administrator account.
+The Android app is for work at the doorway: it shows the state of a sensor, [assigns it to its
+doorway](#assigning-a-sensor-to-a-doorway), and [updates its
+firmware](#updating-the-sensor-firmware). It needs a phone with NFC, [set up for
+it](#setting-up-or-blocking-a-phone), and an administrator account.
 
 Hold the back of the phone to a sensor, and the app shows its doorway, last report and firmware. The
 app also updates itself: when it offers "Update the app to ...", tap that before working on the
@@ -274,7 +292,7 @@ but not at the sensor. If the update button cannot be tapped, the sensor has no 
 **The login fails**: the app needs an administrator account, and a code from the "Android app" page
 works only once and for two minutes.
 
-### 4.4 Assigning a sensor to a doorway
+### Assigning a sensor to a doorway
 
 The server counts the passages of a sensor for the doorway it is assigned to. Hold the phone to the
 sensor, which needs no power for this, and choose the doorway in the app. "B -> A" leads from room B
@@ -284,22 +302,24 @@ If the doorway already has another sensor, the app asks whether to replace it; t
 not assigned. If the sensor has power already, unplug it and plug it in again, so that it reports at
 once.
 
-### 4.5 Replacing a sensor
+### Replacing a sensor
 
-The spare sensors are ready to use; only a newly built one must first be registered in ChirpStack
-(INSTALL.md Section 3). To install a sensor at a new doorway, see INSTALL.md Section 5.2 instead.
+The spare sensors are ready to use; only a newly built one must first be [registered in
+ChirpStack](installation.md#registering-the-sensors). At a new doorway, [install the
+sensor](installation.md#each-doorway) instead.
 
-1. Assign the spare to the doorway (Section 4.4), before it has power. This also unassigns the old
-   sensor.
+1. [Assign the spare to the doorway](#assigning-a-sensor-to-a-doorway), before it has power. This
+   also unassigns the old sensor.
 2. Swap the sensors: mount the spare in the same place, on the same side of the door frame, and plug
    it in.
 3. When its LED is steady green, walk through: it goes dark for half a second. Then hold the phone
-   to it: the last report should be recent. If the app offers an update, install it (Section 4.7).
+   to it: the last report should be recent. If the app offers an update, [update the
+   firmware](#updating-the-sensor-firmware).
 
 Until the spare has reported, the doorway counts as failed, so a fault alarm e-mail may come. Label
 the old sensor with what was wrong.
 
-### 4.6 Removing a sensor
+### Removing a sensor
 
 Hold the phone to the sensor and choose "Not assigned" in the app. If the sensor is lost or cannot
 be read, open the page of its doorway in the web interface instead, and empty "Sensor DevEUI", which
@@ -307,7 +327,7 @@ holds the sensor's unique number.
 
 The doorway counts as failed until it gets another sensor.
 
-### 4.7 Updating the sensor firmware
+### Updating the sensor firmware
 
 With the sensor powered, tap "Update to ..." or "Install firmware", and hold the phone still on the
 sensor until the end: a few seconds, or about a minute for the full image. If the connection is
@@ -316,32 +336,34 @@ it shows the new version. If the update fails, repeat it; the sensor keeps its o
 the new one is complete.
 
 
-## 5. Configuring rooms, users and phones
+## Configuring the system
 
-### 5.1 Adding rooms and doorways
+### Adding rooms and doorways
 
-Rooms and doorways are added and edited on the Configuration page, as in INSTALL.md Section 4. A
-room can have a threshold, above which it counts as crowded. A doorway leads from an outside room,
-or the corridor, to its inside room, where the sensor is mounted. A new doorway into a counted room
-needs a sensor at once, as without it the room's occupancy is wrong. A room can be deleted when no
-doorway uses it.
+Rooms and doorways are [added and edited](installation.md#rooms-and-doorways) on the Configuration
+page. A room can have a threshold, above which it counts as crowded. A doorway leads from an outside
+room, or the corridor, to its inside room, where the sensor is mounted. A new doorway into a counted
+room needs a sensor at once, as without it the room's occupancy is wrong. A room can be deleted when
+no doorway uses it.
 
-### 5.2 Correcting a doorway
+### Correcting a doorway
 
-Once somebody has walked through a doorway, it cannot be deleted, nor its rooms changed.
+> [!IMPORTANT]
+> Once somebody has walked through a doorway, it cannot be deleted, nor its rooms changed.
 
-If the sensor was assigned to the wrong doorway, choose the right one in the app (Section 4.4); the
-passages counted so far stay with the first one. If the inside and the outside room are swapped,
-move the sensor to the other side of the door frame, unless the door leaf is in the way. Other wrong
-rooms cannot be repaired: before the opening, start over (Section 6.12); later, ask the developer.
+If the sensor was assigned to the wrong doorway, [assign it to the right
+one](#assigning-a-sensor-to-a-doorway) in the app; the passages counted so far stay with the first
+one. If the inside and the outside room are swapped, move the sensor to the other side of the door
+frame, unless the door leaf is in the way. Other wrong rooms cannot be repaired: before the opening,
+[start over](#starting-over-with-an-empty-database); later, ask the developer.
 
 If a doorway is no longer used, leave its sensor in place and powered. Without one, it counts as
 failed and keeps the fault alarm raised.
 
-### 5.3 Managing users
+### Managing users
 
-Users are added and removed as in INSTALL.md Section 2.3. To list them, or to set a new password
-when one is forgotten:
+Users are [added and removed](installation.md#users) on the server. To list them, or to set a new
+password when one is forgotten:
 
 ```sh
 sudo -u entrylens entrylens user list
@@ -350,25 +372,25 @@ sudo -u entrylens entrylens user passwd <name>
 
 A new password also ends all logins of the user.
 
-### 5.4 Setting up or blocking a phone
+### Setting up or blocking a phone
 
-A phone is set up as in INSTALL.md Section 5.1. If the server gets another address, log out of the
-app and scan the code again. When somebody loses theirs, set a new password for them (Section 5.3),
-which ends the phone's login.
+Each phone is [set up](installation.md#each-phone-once) once. If the server gets another address,
+log out of the app and scan the code again. When somebody loses theirs, [set a new
+password](#managing-users) for them, which ends the phone's login.
 
 
-## 6. Maintaining the server
+## Maintaining the server
 
-The commands in this manual need a login on the server, with `sudo`.
+The commands in this guide need a login on the server, with `sudo`.
 
-### 6.1 Backing up
+### Backing up
 
-The daily backup is set up as in INSTALL.md Section 2.3; the same command makes one at any time. Do
-not copy the database file itself, `/var/lib/entrylens/entrylens.db`, while Entrylens runs, as part
-of the data is in its `-wal` and `-shm` files. Removing the package keeps the database. Keep the
-sensors' `keys.csv` too.
+The [daily backup](installation.md#backup-and-monitoring) is set up during the installation; the
+same command makes one at any time. Do not copy the database file itself,
+`/var/lib/entrylens/entrylens.db`, while Entrylens runs, as part of the data is in its `-wal` and
+`-shm` files. Removing the package keeps the database. Keep the sensors' `keys.csv` too.
 
-### 6.2 Restoring a backup
+### Restoring a backup
 
 ```sh
 sudo systemctl stop entrylens
@@ -383,31 +405,34 @@ Here `<backup>` is the backup file. The logins in it are deleted, as some may ha
 e.g. a lost phone's: everybody logs in again. Repeat the later changes of users, passwords, rooms
 and doorways.
 
-To move Entrylens to another machine, install it there with the same version of the package
-(INSTALL.md Section 2), copy `/etc/entrylens.toml`, and restore a backup made after stopping the old
-one.
+To move Entrylens to another machine, [install the server](installation.md#installing-the-server)
+there with the same version of the package, copy `/etc/entrylens.toml`, and restore a backup made
+after stopping the old one.
 
-### 6.3 Upgrading
+### Upgrading
 
 A package brings the server, the app and the sensors' firmware together. Make a backup, keep the
-package installed now, and install the new one as in INSTALL.md Section 2.3, step 1. It keeps the
-settings and the database, and restarts Entrylens; check that `sudo systemctl status entrylens`
-shows "active (running)".
+package installed now, and install the new one as in step 1 of installing
+[Entrylens](installation.md#entrylens). It keeps the settings and the database, and restarts
+Entrylens; check that `sudo systemctl status entrylens` shows "active (running)".
 
-Then update the app on each phone, and the sensors whose firmware the Configuration page shows in
-red (Section 4.7): one first, the others when it has counted well for a day.
+Then update the app on each phone, and [update the firmware](#updating-the-sensor-firmware) of the
+sensors where the Configuration page shows it in red: one first, the others when it has counted well
+for a day.
 
-### 6.4 Returning to the previous version
+### Returning to the previous version
 
-Install the previous package and restore the backup (Section 6.2), as an older server refuses a
-database that a newer one has changed. Until then it does not start. The passages since the upgrade
-are lost.
+Install the previous package and [restore the backup](#restoring-a-backup), as an older server
+refuses a database that a newer one has changed. Until then it does not start.
+
+> [!WARNING]
+> The passages since the upgrade are lost.
 
 ```sh
 sudo apt install --allow-downgrades /tmp/entrylens_<previous version>_amd64.deb
 ```
 
-### 6.5 Changing the settings
+### Changing the settings
 
 `/etc/entrylens.toml` holds the settings, and its comments explain them. Apply a change with
 `sudo systemctl restart entrylens`. The file holds the token and any SMTP password, so only `root`
@@ -415,13 +440,15 @@ and the server can read it.
 
 If the server gets another DNS name, change it in all these places:
 
-- the DNS record, and the site's name in `/etc/caddy/Caddyfile` (INSTALL.md Section 2.4);
+- the DNS record, and the site's name in the settings of [Caddy](installation.md#caddy),
+  `/etc/caddy/Caddyfile`;
 - `link` in `/etc/entrylens.toml`, for the alarm e-mails;
-- the event endpoint URL in ChirpStack (INSTALL.md Section 3);
+- the event endpoint URL in ChirpStack, for [sending the
+  reports](installation.md#sending-the-reports-to-entrylens);
 - the museum's monitoring;
-- each phone (Section 5.4), and the wall screen.
+- each phone, to be [set up](#setting-up-or-blocking-a-phone) again, and the wall screen.
 
-### 6.6 Reading the logs
+### Reading the logs
 
 ```sh
 sudo journalctl -u entrylens -f        # Entrylens, as it comes
@@ -441,7 +468,7 @@ The Entrylens log shows the logins, the alarms, and every event from ChirpStack:
 - `report ignored, no doorway has this DevEUI`: the sensor is not assigned to a doorway.
 - `ChirpStack ... event refused: ...`: with the reason, such as `wrong token`.
 
-### 6.7 Checking the web interface
+### Checking the web interface
 
 **The page does not open.** The address must start with `https://`. If the page opens from nowhere,
 look at the state and the log of Caddy, the HTTPS proxy in front of Entrylens:
@@ -466,36 +493,38 @@ sudo fail2ban-client set entrylens unbanip <address>
 - `migration ... was previously applied but is missing`: a newer version has used the database.
   Install that one, or restore a backup.
 - `migration ... was previously applied but has been modified`: the database is from a test version
-  before the first release. Start over (Section 6.12).
-- `users with their name as password`: set other passwords (Section 5.3).
+  before the first release. [Start over](#starting-over-with-an-empty-database).
+- `users with their name as password`: [set other passwords](#managing-users).
 
 **"too many failed logins, try again later"**: wait 15 minutes; a new password does not shorten it.
 
-### 6.8 Tracing a sensor's reports
+### Tracing a sensor's reports
 
 If the LED is orange for more than an hour, the sensor does not reach the network. Check in
 ChirpStack that it is registered with the key from `keys.csv`, and how strong the signal of its
 neighbours is.
 
-If the LED is green, follow the Entrylens log (Section 6.6), unplug the sensor and plug it in again:
+If the LED is green, follow the [Entrylens log](#reading-the-logs), unplug the sensor and plug it in
+again:
 
 - `no doorway has this DevEUI`: assign the sensor with the app.
-- `event refused`: with `wrong token`, set the same token on the server and in ChirpStack
-  (INSTALL.md Sections 2.3 and 3). When the museum's public address has changed, correct `allow` in
-  `/etc/entrylens.toml` and `ignoreip` in `/etc/fail2ban/jail.d/entrylens.local`, and restart
-  `entrylens` and `fail2ban`.
+- `event refused`: with `wrong token`, set the same token in [Entrylens](installation.md#entrylens)
+  and in ChirpStack, for [sending the reports](installation.md#sending-the-reports-to-entrylens).
+  When the museum's public address has changed, correct `allow` in `/etc/entrylens.toml` and
+  `ignoreip` in `/etc/fail2ban/jail.d/entrylens.local`, and restart `entrylens` and `fail2ban`.
 - Nothing: look at the sensor's page in ChirpStack. If its reports are there, check the HTTP
   integration and the gateway's way to the internet.
 
-### 6.9 Checking the alarm e-mails
+### Checking the alarm e-mails
 
-An e-mail is sent only when the alarm is raised (Section 2.4). To see when that was, search the log:
+An e-mail is sent only when the alarm is raised, for a [crowded room](#responding-to-a-crowded-room)
+or a [failed sensor](#responding-to-a-failed-sensor). To see when that was, search the log:
 `sudo journalctl -u entrylens | grep alarm`. It also shows `no [alarm] recipients set`, if the
 settings name nobody, or `cannot send the ... alarm e-mail`, if Postfix does not run. Otherwise the
 log of Postfix shows whether the mailbox's server took the e-mail; if it did, look into the
 recipient's spam.
 
-### 6.10 Logging more detail
+### Logging more detail
 
 To log also the requests of the web pages and the app, and the raw events from ChirpStack:
 
@@ -509,16 +538,17 @@ sudo systemctl restart entrylens
 
 To end it, delete `debug.conf` and repeat the last two commands, or restart the machine.
 
-### 6.11 Limiting how long the logs are kept
+### Limiting how long the logs are kept
 
 The logs hold the users' names and the addresses they logged in from. The oldest entries are deleted
 only when the logs take too much space; for a fixed time, set e.g. `MaxRetentionSec=3month` in
 `/etc/systemd/journald.conf` and restart `systemd-journald`.
 
-### 6.12 Starting over with an empty database
+### Starting over with an empty database
 
-This deletes the rooms, the doorways, all passages and all users, e.g. after the tests; the settings
-stay. Make a backup first if anything may be needed again.
+> [!CAUTION]
+> This deletes the rooms, the doorways, all passages and all users, e.g. after the tests; the
+> settings stay. Make a backup first if anything may be needed again.
 
 ```sh
 sudo systemctl stop entrylens
@@ -526,5 +556,6 @@ sudo sh -c 'rm -f /var/lib/entrylens/entrylens.db*'
 sudo systemctl start entrylens
 ```
 
-Then add the users, rooms and doorways again (INSTALL.md Sections 2.3 and 4), log in on the wall
-screen and with the app, and assign every sensor with the app. ChirpStack needs no change.
+Then add the [users](installation.md#users), [rooms and
+doorways](installation.md#rooms-and-doorways) again, log in on the wall screen and with the app, and
+assign every sensor with the app. ChirpStack needs no change.

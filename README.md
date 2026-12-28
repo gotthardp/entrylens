@@ -28,7 +28,7 @@ interface. A maintenance Android app assigns each sensor to its doorway and upda
 over NFC.
 
 Using and maintaining an installed system, for the staff and the administrator, with
-troubleshooting, is described in [MANUAL.md](MANUAL.md).
+troubleshooting, is described in [user-guide.md](docs/user-guide.md).
 
 Commercial people counters mostly use stereo cameras or thermal sensors and claim 98 to 99 %
 accuracy, but cost ten times as much or more per doorway, often with a software subscription.
@@ -149,7 +149,7 @@ network, a mailbox for the alarms, and a 5 V supply at each doorway:
 5. Check the counts by walking through every doorway.
 
 The deployment steps, including the security hardening, are described in detail in
-[INSTALL.md](deploy/INSTALL.md). Building the server's package is described in
+[installation.md](docs/installation.md). Building the server's package is described in
 [README.md](deploy/README.md).
 
 ## License

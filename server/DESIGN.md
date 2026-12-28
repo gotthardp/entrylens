@@ -544,7 +544,7 @@ and return `405` to other methods.
   on `127.0.0.1`, behind a reverse proxy on the same host that terminates HTTPS (Caddy, with its
   automatic Let's Encrypt certificates); no Docker.
 - The proxy also serves the downloads under `/app/` and `/firmware/`, from `/usr/share/entrylens/`
-  (the Caddyfile in `../deploy/INSTALL.md`): the Android app and the signed firmware images, with
+  (the Caddyfile in `../docs/installation.md`): the Android app and the signed firmware images, with
   the indexes `app/index.json` and `firmware/index.json` that the app reads (`android/DESIGN.md`
   Sections 2 and 4.1). They need no login: the images are signed and the app is open source. The
   "Android app" page links to the latest app, `app/entrylens.apk`.

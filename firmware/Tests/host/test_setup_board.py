@@ -5,6 +5,7 @@ python3 -m unittest discover -s Tests/host -p "test_*.py"
 
 import csv
 import io
+import json
 import os
 import sys
 import tempfile
@@ -13,6 +14,7 @@ from contextlib import redirect_stdout
 from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "tools"))
+import fw_image  # noqa: E402
 import setup_board  # noqa: E402
 
 
@@ -236,7 +238,7 @@ class TestRedact(unittest.TestCase):
 
 
 class TestMain(unittest.TestCase):
-    def run_main(self, log=None, error=None, extra_args=()):
+    def run_main(self, log=None, error=None, extra_args=("--test-only",), optr=0x3FFFF0AA):
         """Runs main() with capture_run returning log or raising error; returns the exit code."""
         def fake_capture_run(port, elf):
             if error:
@@ -245,6 +247,7 @@ class TestMain(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp, tempfile.NamedTemporaryFile() as elf, \
                 mock.patch.object(setup_board, "capture_run", fake_capture_run), \
+                mock.patch.object(setup_board, "read_options", lambda: (optr, True)), \
                 redirect_stdout(io.StringIO()):
             return setup_board.main(["--elf", elf.name, "--data-dir", tmp, *extra_args])
 
@@ -262,11 +265,175 @@ class TestMain(unittest.TestCase):
     def test_development_build(self):
         log = replace(PASS_LOG, "SETUP", "SETUP 15ff1fb-dirty UID64 0080E115070443F5 TARGET 100")
         self.assertEqual(self.run_main(log), 2)
-        self.assertEqual(self.run_main(log, extra_args=["--dev"]), 0)
+        self.assertEqual(self.run_main(log, extra_args=["--test-only", "--dev"]), 0)
 
     def test_missing_elf(self):
         with redirect_stdout(io.StringIO()):
             self.assertEqual(setup_board.main(["--elf", "/nonexistent.elf"]), 2)
+
+    def finish(self, log=PASS_LOG, error=None, extra_args=(), optr=0x3FFFF0AA):
+        """Runs main() with the programming; returns the exit code and what was called."""
+        calls = []
+
+        def fake_finish(args, version, image):
+            calls.append((version, image))
+            if error:
+                raise error
+
+        with mock.patch.object(setup_board, "load_release", lambda *a: ("1.2.3", "fw.bin")), \
+                mock.patch.object(setup_board, "finish_board", fake_finish), \
+                mock.patch.object(setup_board, "unprotect", lambda: calls.append("unprotect")):
+            return self.run_main(log, extra_args=extra_args, optr=optr), calls
+
+    def test_programs_only_a_passed_board(self):
+        self.assertEqual(self.finish(), (0, [("1.2.3", "fw.bin")]))
+        self.assertEqual(self.finish(FAIL_LOG), (1, []))
+        self.assertEqual(self.finish(extra_args=["--test-only"]), (0, []))
+
+    def test_programming_fails(self):
+        self.assertEqual(self.finish(error=setup_board.BoardError("no start"))[0], 1)
+        for error in (setup_board.StationError("openocd"), PermissionError("port"),
+                      KeyboardInterrupt()):
+            with mock.patch.object(setup_board, "append_log") as append_log:
+                self.assertEqual(self.finish(error=error)[0], 2)
+            self.assertIn("not finished", append_log.call_args[0][1])
+
+    def test_protected_board(self):
+        optr = 0x3BFFF0BB
+        self.assertEqual(self.finish(optr=optr), (2, []))
+        self.assertEqual(self.finish(optr=optr, extra_args=["--unprotect"]),
+                         (0, ["unprotect", ("1.2.3", "fw.bin")]))
+        self.assertEqual(self.finish(extra_args=["--unprotect"]), (0, [("1.2.3", "fw.bin")]))
+        self.assertEqual(self.finish(optr=0x3BFFF0CC, extra_args=["--unprotect"]), (2, []))
+
+    def test_bad_release_stops_before_the_board(self):
+        with tempfile.TemporaryDirectory() as empty, \
+                mock.patch.object(setup_board, "read_options",
+                                  side_effect=AssertionError("board touched")), \
+                redirect_stdout(io.StringIO()):
+            self.assertEqual(setup_board.main(["--elf", __file__, "--release-dir", empty]), 2)
+
+
+class TestLoadRelease(unittest.TestCase):
+    def setUp(self):
+        from cryptography.hazmat.primitives.asymmetric import ed25519
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = tmp.name
+        self.private = ed25519.Ed25519PrivateKey.generate()
+        self.key = fw_image.public_bytes(self.private.public_key())
+        self.public = self.write("release.pub", self.key.hex().encode())
+
+    def write(self, name, data):
+        path = os.path.join(self.dir, name)
+        with open(path, "wb") as f:
+            f.write(data)
+        return path
+
+    def load(self, version="1.2.3", boot_version=None, boot_key=None, fw_key=None, mark=b"",
+             corrupt=False, dev=False):
+        binary = b"code" + (fw_key or self.key) + mark
+        image = fw_image.sign_image(fw_image.build_header(binary, version) + binary, self.private)
+        if corrupt:
+            image = image[:120] + bytes([image[120] ^ 1]) + image[121:]
+        self.write("index.json", json.dumps({"version": version}).encode())
+        path = self.write(f"entrylens-{version}.bin", image)
+        boot = self.write("appboot.elf", b"\0" + (boot_version or version).encode() + b"\0"
+                          + (boot_key or self.key))
+        with redirect_stdout(io.StringIO()):
+            result = setup_board.load_release(self.dir, boot, self.public, dev)
+        self.assertEqual(result, (version, path))
+
+    def refused(self, text, **kwargs):
+        with self.assertRaisesRegex(setup_board.StationError, text):
+            self.load(**kwargs)
+
+    def test_good(self):
+        self.load()
+
+    def test_never_accepted(self):
+        for dev in (False, True):
+            self.refused("signature", corrupt=True, dev=dev)
+            self.refused("bootloader checks updates with another key", boot_key=bytes(32), dev=dev)
+            self.refused("firmware checks updates with another key", fw_key=bytes(32), dev=dev)
+
+    def test_development_only_with_dev(self):
+        for text, case in (("not a release", {"version": "1.2.3-dirty"}),
+                           ("bootloader is not from", {"boot_version": "1.2.2"}),
+                           ("development or test", {"mark": b"(development build)"})):
+            self.refused(text, **case)
+            self.load(dev=True, **case)
+        with mock.patch.object(fw_image, "is_development_key", lambda key: True):
+            self.refused("development key")
+            self.load(dev=True)
+
+
+class FakeUart:
+    def __init__(self, chunks):
+        self.chunks = list(chunks)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def read(self, size):
+        return self.chunks.pop(0) if self.chunks else b""
+
+
+class TestProgramming(unittest.TestCase):
+    def wait(self, *chunks):
+        with mock.patch.object(setup_board, "open_port", lambda port: FakeUart(chunks)), \
+                mock.patch.object(setup_board, "START_TIMEOUT_S", 0.05), \
+                redirect_stdout(io.StringIO()):
+            setup_board.wait_for_start("/dev/null", "1.2.3")
+
+    def test_start(self):
+        self.wait(b"\xff\x00BOOT bootloader 1.2.3\r\n", b"\r\nEntryl", b"ens 1.2.3\r\n")
+        self.wait(b"Entrylens 1.3\r\nEntrylens 1.2.3\r\n")  # garbled, then started again
+
+    def test_no_start(self):
+        with self.assertRaisesRegex(setup_board.BoardError, "did not start"):
+            self.wait(b"BOOT bootloader 1.2.3\r\n")
+        with self.assertRaisesRegex(setup_board.BoardError, "version 1.2.2 instead"):
+            self.wait(b"Entrylens 1.2.2\r\n")
+
+    def test_options(self):
+        def check(optr, readable=False):
+            output = f"Info : x\nOPTR {optr:#x}\nFLASH {'readable' if readable else 'refused'}\n"
+            with mock.patch.object(setup_board, "openocd", lambda *a, **k: output):
+                setup_board.check_options()
+
+        check(0x3BFFF0BB)
+        check(0x3BFFF000)  # any value but AA and CC is level 1
+        for optr, readable, text in ((0x3FFFF0BB, False, "boot options"),
+                                     (0x33FFF0BB, False, "boot options"),
+                                     (0x3BFFF0AA, True, "level 0"),
+                                     (0x3BFFF0CC, False, "level 2"),
+                                     (0x3BFFF0BB, True, "still be read")):
+            with self.assertRaisesRegex(setup_board.BoardError, text):
+                check(optr, readable)
+
+    def test_protects_last_and_only_verified(self):
+        calls = []
+
+        def fake_openocd(commands, timeout=120):
+            calls.append(commands)
+            return "** Verified OK **\n" * 2
+
+        with mock.patch.object(setup_board, "openocd", fake_openocd):
+            setup_board.program("boot.elf", "fw.bin")
+        commands = calls[0]
+        self.assertEqual(commands[-2:], ["stm32l4x lock 0", "shutdown"])
+        self.assertLess(commands.index("stm32l4x mass_erase 0"),
+                        commands.index("program {boot.elf} verify"))
+        self.assertIn("program {fw.bin} verify 0x800a000", commands)
+        self.assertIn("stm32l4x option_write 0 0x20 0x8000000 0xc000000", commands)
+
+        with mock.patch.object(setup_board, "openocd", lambda *a, **k: "** Verified OK **"):
+            with self.assertRaises(setup_board.StationError):
+                setup_board.program("boot.elf", "fw.bin")
 
 
 if __name__ == "__main__":

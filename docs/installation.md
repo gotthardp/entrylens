@@ -2,10 +2,12 @@
 
 This document describes the recommended way to put Entrylens into operation at a museum, step by
 step, including the security hardening. It holds everything needed for the installation. Running
-the installed system is described in [MANUAL.md](../MANUAL.md).
+the installed system is described in the [user guide](user-guide.md).
 
 
-## Overview
+## Preparing the installation
+
+### How the parts connect
 
 Only the Entrylens server is public. The gateway, with an embedded LoRaWAN network server, stays in
 the museum's private network:
@@ -26,8 +28,7 @@ the museum's private network:
 - The Entrylens server accepts only reports with the token shared with the network server. They must
   be sent over HTTPS, to keep the token secret.
 
-
-## 1. Before you start
+### What you need
 
 - **Rooms to count**: a room is counted only if every doorway into it has a sensor; the occupancy of
   a room with an unequipped doorway is wrong. The sensor is made for doorways that at most two
@@ -39,28 +40,29 @@ the museum's private network:
   password is stored on the Entrylens server. Somebody must read it, as replies and undeliverable
   e-mails go there.
 - **Gateway**: a LoRaWAN EU868 gateway with an embedded network server, or with a separate one, in
-  the museum's private network (Section 3). The network server must be able to send the sensors'
-  reports over HTTPS. The museum's network must let them out to the Entrylens server, and must not
-  be the visitors' Wi-Fi.
+  the museum's private network. The network server must be able to [send the sensors'
+  reports](#sending-the-reports-to-entrylens) over HTTPS. The museum's network must let them out to
+  the Entrylens server, and must not be the visitors' Wi-Fi.
 - **Power at each doorway**: a 5 V SELV supply rated 500 mA to 2 A, and a two-wire cable of up to
   20 m with 0.33 mm2 (22 AWG) copper conductors; no copper-clad aluminium.
 - **Sensors**: built and set up in production, with a few spares, and the file `keys.csv` from
   there, which holds each sensor's DevEUI, i.e. its unique number, and LoRaWAN key: keep it private
   and backed up.
-- **The Entrylens package**: `entrylens_<version>_amd64.deb`, [built](README.md#release-process) on
+- **The Entrylens package**: `entrylens_<version>_amd64.deb`,
+  [built](https://github.com/gotthardp/entrylens/blob/master/deploy/README.md#release-process) on
   the developer's computer.
 - **Phones**: the staff who will install and maintain the sensors use their own phones, with NFC,
   Android 8.0 or newer and a screen lock.
-- **Museum IT**: backs up the database and monitors the Entrylens server (Section 2.3).
+- **Museum IT**: [backs up the database and monitors](#backup-and-monitoring) the Entrylens server.
 
 
-## 2. Entrylens server
+## Installing the server
 
 The steps start from a freshly installed Debian. From the internet only two ports are reachable: SSH
 (22) for the administration, and Caddy (443) for HTTPS. Other applications may share the Entrylens
 server, each with its own site in Caddy.
 
-### 2.1 Debian
+### Debian
 
 1. The steps use your own login with `sudo`, not `root`. If one of them is missing, add it as `root`
    (`su -`), then log in as `<login>`:
@@ -80,7 +82,8 @@ server, each with its own site in Caddy.
    sudo sshd -T | grep -E '^(passwordauthentication|permitrootlogin)'    # both must show "no"
    ```
 3. Install the updates and the components, all from Debian's packages. When the installation of
-   Postfix asks, choose "Satellite system" and accept the other defaults; Section 2.5 sets the rest.
+   Postfix asks, choose "Satellite system" and accept the other defaults; the rest is set later,
+   under [Postfix](#postfix).
 
    ```sh
    sudo apt update
@@ -100,7 +103,7 @@ server, each with its own site in Caddy.
    ```
 6. Restart the Entrylens server, as step 3 may have installed a new kernel: `sudo reboot`.
 
-### 2.2 ufw
+### ufw
 
 The firewall: refuses all incoming connections except to the two ports.
 
@@ -118,7 +121,7 @@ sudo ufw status verbose
 - If the administrators have a fixed address, allow SSH only from there: instead of the first line,
   `sudo ufw allow from <address> to any port 22 proto tcp`.
 
-### 2.3 Entrylens
+### Entrylens
 
 The application itself, with its database.
 
@@ -130,9 +133,9 @@ The application itself, with its database.
    - the site's name and the sensor status limits;
    - the token shared with the LoRaWAN network server: generate it with `openssl rand -hex 32`, and
      set it in `[chirpstack]` in quotes: `token = "3f9c...e71a"`. The network server gets the same
-     one in Section 3;
+     one later, for [sending the reports](#sending-the-reports-to-entrylens);
    - in `[alarm]`: the `recipients`; the address of the mailbox as the sender (`from`); and the
-     `link` to the web interface. The SMTP server is already set to Postfix (Section 2.5);
+     `link` to the web interface. The SMTP server is already set to [Postfix](#postfix);
    - if the museum's network has a fixed public address, `allow = ["<address>"]` in `[chirpstack]`,
      so that the sensor reports are accepted only from there. If the address ever changes, the
      reports are refused, and the log shows the new address. If the Entrylens server has an AAAA
@@ -142,31 +145,40 @@ The application itself, with its database.
    `sudo systemctl status entrylens` shows "active (running)". With a mistake in the settings, it
    shows "activating (auto-restart)" instead, as the Entrylens server tries again every 5 seconds,
    and the log lines below say what is wrong. Correct the settings and repeat this step.
-4. Add the users: viewers for the wall screen and the staff, administrators for those who set up the
-   rooms and the sensors. Give each person their own account, and remove it when they leave.
-   The commands ask for a password of at least 12 characters:
 
-   ```sh
-   sudo -u entrylens entrylens user add <name>            # a viewer
-   sudo -u entrylens entrylens user add <name> --admin    # an administrator
-   sudo -u entrylens entrylens user remove <name>         # when the person leaves
-   ```
+### Users
 
-   As `root` without `sudo`: `runuser -u entrylens -- entrylens user add <name> --admin`.
-5. Hand over to the museum's IT:
-   - a daily backup of the database, copied off the Entrylens server. The command works while
-     Entrylens runs. Keep the file private, as in `/root`, because it holds the password hashes:
+Add the users: viewers for the wall screen and the staff, administrators for those who set up the
+rooms and the sensors. Give each person their own account, and remove it when they leave.
+The commands ask for a password of at least 12 characters:
 
-     ```sh
-     sudo sqlite3 /var/lib/entrylens/entrylens.db ".backup /root/entrylens.db"
-     ```
-   - a private copy of `/etc/entrylens.toml`, which holds the token;
-   - monitoring of `/livez` and `/readyz` over HTTPS (e.g. in Zabbix): both answer with status 200
-     while the Entrylens server works;
-   - [MANUAL.md](../MANUAL.md), whose Sections 5 and 6 describe restoring a backup, upgrades, which
-     are not automatic, and the other tasks after the installation.
+```sh
+sudo -u entrylens entrylens user add <name>            # a viewer
+sudo -u entrylens entrylens user add <name> --admin    # an administrator
+sudo -u entrylens entrylens user remove <name>         # when the person leaves
+```
 
-### 2.4 Caddy
+As `root` without `sudo`: `runuser -u entrylens -- entrylens user add <name> --admin`.
+
+### Backup and monitoring
+
+Integrate with the museum's IT:
+
+- a daily backup of the database, copied off the Entrylens server. The command works while
+  Entrylens runs. Keep the file private, as in `/root`, because it holds the password hashes:
+
+  ```sh
+  sudo sqlite3 /var/lib/entrylens/entrylens.db ".backup /root/entrylens.db"
+  ```
+- a private copy of `/etc/entrylens.toml`, which holds the token;
+- monitoring of `/livez` and `/readyz` over HTTPS (e.g. in Zabbix): both answer with status 200
+  while the Entrylens server works.
+
+[Restoring a backup](user-guide.md#restoring-a-backup),
+[upgrades](user-guide.md#upgrading), which are not automatic, and the other tasks after the
+installation are described in the [user guide](user-guide.md).
+
+### Caddy
 
 The reverse proxy: serves the web interface over HTTPS, and the downloads of the Android app and the
 firmware.
@@ -195,7 +207,7 @@ firmware.
 5. Check what listens to the outside: `sudo ss -tlnp` shows any service but SSH and Caddy only on
    `[::1]` or an address starting with `127.`.
 
-### 2.5 Postfix
+### Postfix
 
 Takes the alarm e-mails from Entrylens and passes them on to the SMTP server of the mailbox; if that
 is unavailable, it tries again.
@@ -221,7 +233,7 @@ is unavailable, it tries again.
    shows `status=sent`, or why not: `sudo journalctl -t postfix/smtp`. Check that it arrived, not in
    spam, and that the `Authentication-Results` in its headers show `pass` for SPF, DKIM and DMARC.
 
-### 2.6 fail2ban
+### fail2ban
 
 Bans the addresses of repeated failed logins in the firewall: 10 within 10 minutes, for an hour. The
 Entrylens package brings the settings; on Debian, SSH is protected without further settings.
@@ -243,71 +255,85 @@ Entrylens package brings the settings; on Debian, SSH is protected without furth
 2. Check that it is active: `sudo fail2ban-client status entrylens`.
 
 
-## 3. Gateway and ChirpStack
+## Connecting the gateway
 
 The steps are for the SenseCAP M2 Multi-Platform (EU868) with its built-in ChirpStack; with another
-gateway or a separate network server with ChirpStack, only the first one differs. That one follows
-Seeed's [Quick Start](https://wiki.seeedstudio.com/quick_start_with_M2_MP/) and
-[LNS Configuration](https://wiki.seeedstudio.com/SenseCAP_m2_LNS_config/).
+gateway or a separate network server with ChirpStack, only [setting it up](#setting-up-the-gateway)
+differs. That follows Seeed's [Quick Start](https://wiki.seeedstudio.com/quick_start_with_M2_MP/)
+and [LNS Configuration](https://wiki.seeedstudio.com/SenseCAP_m2_LNS_config/).
 
-- **No HTTPS on the M2**: its built-in ChirpStack sends only over plain HTTP, so step 2 does not
-  work with it. In operation, use a network server that can send over HTTPS, as a separate
-  ChirpStack can; over plain HTTP, anybody on the way could read the token and send false reports
-  with it.
+- **No HTTPS on the M2**: its built-in ChirpStack sends only over plain HTTP, so it cannot [send the
+  reports to Entrylens](#sending-the-reports-to-entrylens). In operation, use a network server that
+  can send over HTTPS, as a separate ChirpStack can; over plain HTTP, anybody on the way could read
+  the token and send false reports with it.
 - **Only ChirpStack**: so far, the Entrylens server understands only the reports of ChirpStack, not
   those of other network servers.
 
-1. Set up the gateway:
-   - Place it indoors, centrally among the doorways and away from large metal objects, so that its
-     radio reaches every sensor. Connect the antenna before the power, then the Ethernet cable (PoE
-     802.3af also powers it); a cable is more reliable than Wi-Fi. The indicator on the top shows
-     solid green once it is connected to the internet.
-   - Find its IP address in the router and open it in a browser on the same network. The user name
-     and password are on the gateway's label. Without access to the router, hold the button for 5 s
-     until the indicator blinks blue slowly, join the Wi-Fi `SenseCAP_XXXXXX` (password `12345678`)
-     and open `192.168.168.1`.
-   - Change the password, and that of the Wi-Fi hotspot. Install the latest firmware from Seeed.
-   - LoRa > Channel Plan: region EU868; Save & Apply.
-   - LoRa > LoRa Network: mode "Local Network Server", the rest as it is; Save & Apply. ChirpStack
-     starts in about a minute.
-   - Open ChirpStack at `http://<gateway's address>:8080`, log in as `admin` with the password
-     `admin`, and change that password. Under Network Server > Regions, check that EU868 is shown.
-   - In ChirpStack, add the gateway with the EUI from its label, and check that it is shown as
-     online. Add an application for the sensors.
-2. In the ChirpStack application, open the tab "Integrations" and add the HTTP integration:
-   - Set the payload encoding to JSON.
-   - Set the event endpoint URL to `https://<Entrylens server's DNS name>/api/v1/chirpstack`. It
-     must start with `https://`, as the token must not be sent unencrypted.
-   - Add a header with the key `Authorization` and the value `Bearer <token>`, with the token from
-     `/etc/entrylens.toml` but without its quotes, e.g. `Bearer 3f9c...e71a`.
-3. Create a device profile for the sensors:
+### Setting up the gateway
+
+1. Place the gateway indoors, centrally among the doorways and away from large metal objects, so
+   that its radio reaches every sensor. Connect the antenna before the power, then the Ethernet
+   cable (PoE 802.3af also powers it); a cable is more reliable than Wi-Fi. The indicator on the top
+   shows solid green once it is connected to the internet.
+2. Find its IP address in the router and open it in a browser on the same network. The user name and
+   password are on the gateway's label. Without access to the router, hold the button for 5 s until
+   the indicator blinks blue slowly, join the Wi-Fi `SenseCAP_XXXXXX` (password `12345678`) and open
+   `192.168.168.1`.
+3. Change the password, and that of the Wi-Fi hotspot. Install the latest firmware from Seeed.
+4. LoRa > Channel Plan: region EU868; Save & Apply.
+5. LoRa > LoRa Network: mode "Local Network Server", the rest as it is; Save & Apply. ChirpStack
+   starts in about a minute.
+6. Open ChirpStack at `http://<gateway's address>:8080`, log in as `admin` with the password
+   `admin`, and change that password. Under Network Server > Regions, check that EU868 is shown.
+7. In ChirpStack, add the gateway with the EUI from its label, and check that it is shown as online.
+   Add an application for the sensors.
+
+### Sending the reports to Entrylens
+
+In the ChirpStack application, open the tab "Integrations" and add the HTTP integration:
+
+- Set the payload encoding to JSON.
+- Set the event endpoint URL to `https://<Entrylens server's DNS name>/api/v1/chirpstack`. It must
+  start with `https://`, as the token must not be sent unencrypted.
+- Add a header with the key `Authorization` and the value `Bearer <token>`, with the token from
+  `/etc/entrylens.toml` but without its quotes, e.g. `Bearer 3f9c...e71a`.
+
+### Registering the sensors
+
+1. Create a device profile for the sensors:
    - Region EU868, LoRaWAN MAC version 1.0.4, regional parameters revision RP002-1.0.4.
    - OTAA; Class A only (no Class B or C).
    - The default ADR algorithm.
    - No payload codec: the Entrylens server decodes the payload itself.
-4. Register every sensor, the spares included, with the device profile:
+2. Register every sensor, the spares included, with the device profile:
    - the DevEUI: `dev_eui` in `keys.csv` (it is also on the sensor's NFC tag);
    - the JoinEUI: `0000000000000000`;
    - the OTAA key (AppKey): `app_key` in `keys.csv`. Take only sensors with the `result` `PASS`.
-5. Check the whole way to the Entrylens server with one sensor on the desk, before any is mounted:
-   follow its log with `sudo journalctl -u entrylens -f` and power the sensor. Within a few minutes
-   it shows "joined", then "report ignored, no doorway has this DevEUI", which is right at this
-   point. Unplug the sensor again. Otherwise:
-   - "ChirpStack ... event refused" or "not a JSON ... event": the log says what is wrong with the
-     token, the address or the payload encoding.
-   - Nothing, but ChirpStack shows the join on the device's page: check the integration's address,
-     and the gateway's way out over HTTPS.
-   - Nothing in ChirpStack either: check the sensor's keys, the region and the antenna.
+
+### Checking the connection
+
+Check the whole way to the Entrylens server with one sensor on the desk, before any is mounted:
+follow its log with `sudo journalctl -u entrylens -f` and power the sensor. Within a few minutes it
+shows "joined", then "report ignored, no doorway has this DevEUI", which is right at this point.
+Unplug the sensor again. Otherwise:
+
+- "ChirpStack ... event refused" or "not a JSON ... event": the log says what is wrong with the
+  token, the address or the payload encoding.
+- Nothing, but ChirpStack shows the join on the device's page: check the integration's address, and
+  the gateway's way out over HTTPS.
+- Nothing in ChirpStack either: check the sensor's keys, the region and the antenna.
 
 
-## 4. Rooms and doorways
+## Installing the sensors
+
+### Rooms and doorways
 
 In the web interface, as an administrator, under Configuration:
 
 1. Add the rooms, each with an occupancy threshold if it should warn of crowding.
-2. Add the doorways, each with its inside and outside room, or the outside corridor. The inside
-   room is the one the sensor will be mounted in (Section 5). Give doorways that connect the same
-   rooms a note, e.g. "north door". Leave the DevEUI empty; the app sets it.
+2. Add the doorways, each with its inside and outside room, or the outside corridor. The inside room
+   is the one the sensor will be mounted in. Give doorways that connect the same rooms a note, e.g.
+   "north door". Leave the DevEUI empty; the app sets it.
 
 A doorway's rooms cannot be changed once it has counted, so check them before the sensors are
 powered.
@@ -317,12 +343,10 @@ reaches every recipient. If not, the log of Postfix says why (`sudo journalctl -
 that of Entrylens (`sudo journalctl -u entrylens`). The alarm stays raised, without another e-mail,
 until every sensor has reported without a fault for an hour.
 
+### Each phone, once
 
-## 5. Sensors
-
-### 5.1 Each phone, once
-
-The phone uses the account of the person it belongs to, who must be an administrator.
+> [!IMPORTANT]
+> The phone uses the account of the person it belongs to, who must be an administrator.
 
 1. On a computer, that person logs in to the web interface and opens "Android app" at the bottom of
    the page.
@@ -339,7 +363,7 @@ sensors: the app updates itself from the Entrylens server. The first time, allow
 install apps when Android shows the setting.
 
 
-### 5.2 Each doorway
+### Each doorway
 
 1. Mount the sensor at about 2.5 m, centrally on the lower rear edge of the head jamb, opposite the
    door leaf, with 15 mm wide double-sided adhesive tape. The room the sensor is in is the
@@ -366,7 +390,9 @@ Test outside opening hours: the test passages stay in the statistics, and count 
 until midnight.
 
 
-## 6. Wall screen (optional)
+## Starting operation
+
+### Wall screen (optional)
 
 1. Place the screen where the staff already are, connected to the museum's network.
 2. Open the web interface in a browser in full-screen kiosk mode, started automatically with the
@@ -376,14 +402,12 @@ until midnight.
 4. Check that the Monitoring page shows the total and the rooms; while it cannot reach the Entrylens
    server, it shows a red warning box.
 
-
-## 7. Final check and handover
+### Final check
 
 1. Under Configuration, check that every doorway has a sensor and none is highlighted: no fault, a
    recent report, sufficient voltage, the released firmware.
 2. Walk a known number of people through every doorway in both directions, also two side by side,
-   and compare the counts on the doorway's page. Do it outside opening hours (Section 5.2).
+   and compare the counts on the doorway's page. Do it outside opening hours, like the test of [each
+   doorway](#each-doorway).
 3. Check that the fault alarm has cleared: an hour after the last sensor works, the Entrylens
    server's log says "fault alarm cleared".
-4. Hand over to the staff: their accounts, the app on their phones, the spare sensors, whom to call
-   when a sensor fails, and [MANUAL.md](../MANUAL.md) up to Section 4, printed.

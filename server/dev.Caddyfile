@@ -1,4 +1,4 @@
-# The reverse proxy of `make dev`: like the one in operation (../deploy/INSTALL.md Section 2.4), but
+# The reverse proxy of `make dev`: like the one in operation (../docs/installation.md "Caddy"), but
 # over plain HTTP, and with the downloads from the folder RELEASES.
 {
 	# Leaves the admin port to an installed Caddy service

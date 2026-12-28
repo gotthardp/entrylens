@@ -2,7 +2,7 @@
 
 Guidance for working on the Entrylens application server. [DESIGN.md](DESIGN.md) describes the
 system (what it does, and its architecture); [README.md](README.md) covers configuration and
-development, [MANUAL.md](../MANUAL.md) running the server; the details are in the code.
+development, [user-guide.md](../docs/user-guide.md) running the server; the details are in the code.
 
 
 ## Layout

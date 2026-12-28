@@ -2,7 +2,7 @@
 
 This folder builds the `.deb` package that installs Entrylens on a server. The whole installation at
 a museum, with the server, the gateway and the sensors, is described step by step in
-[INSTALL.md](INSTALL.md).
+[installation.md](../docs/installation.md).
 
 
 ## Build machine
@@ -103,8 +103,8 @@ into `build/entrylens_<version>_<arch>.deb`.
 1. Check that the package installs on Debian:
    `dpkg-deb -f build/entrylens_<version>_<arch>.deb Depends` must ask for a `libc6` no newer than
    Debian's, 2.41 in Debian 13.
-2. Install it as in [INSTALL.md](INSTALL.md) Section 2.3; on a server that already runs Entrylens,
-   this is also the upgrade. The phones then get the new app and firmware from the server.
+2. [Install it](../docs/installation.md#entrylens); on a server that already runs Entrylens, this is
+   also the upgrade. The phones then get the new app and firmware from the server.
 
 
 ## Test package

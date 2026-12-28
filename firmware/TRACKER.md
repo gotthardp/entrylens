@@ -184,9 +184,9 @@ for 0.5 s (DESIGN.md Section 4.5) and logs `Passage inward, height 1712 mm`.
 - At each start of ranging (also after a sensor reset) the tracks and the filter history are
   dropped without passages. The background stays; its moving averages and times restart, except the
   5 min of the obstacle rule.
-- The tracker took about 1.5 ms per frame, average and maximum alike (Release build, 48 MHz), before
-  the moving averages of Section 4.1; not measured since. The STM32WLE5 has no FPU, so the float
-  arithmetic runs in C library routines.
+- The tracker took 2.7 to 3.2 ms per frame, averaged over 10 s, and up to 3.3 ms, of the 67 ms
+  between two frames (Release build, 48 MHz, one minute; not measured with several people in view).
+  The STM32WLE5 has no FPU, so the float arithmetic runs in C library routines.
 
 ## 9. JSON lines
 
@@ -211,7 +211,7 @@ A development build (`-DDEVELOPMENT=ON`) writes one line per frame on the UART:
 Every 10 s a stats line reports the resource use of that window (`App/dev_stats.c`):
 
 ```
-{"stats":{"frames":146,"ints":146,"read_us":[4804,4822],"track_us":[1471,1518],"log_us":[392,684],"work_pm":99,"stack":1240,"stack_free":7504,"dropped":0,"overflows":0,"v5_mv":4946,"vdda_mv":3302,"joined":1,"ul_s":45,"dl_s":300,"no_dl":3}}
+{"stats":{"frames":146,"ints":146,"read_us":[4804,4822],"track_us":[2682,2727],"log_us":[392,684],"work_pm":116,"stack":1240,"stack_free":7504,"dropped":0,"overflows":0,"v5_mv":4946,"vdda_mv":3302,"joined":1,"ul_s":45,"dl_s":300,"no_dl":3}}
 ```
 
 | Field | Content |

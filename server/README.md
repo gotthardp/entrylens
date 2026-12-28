@@ -10,8 +10,8 @@ with the occupancy of the rooms, entry statistics and the status of the sensors.
 ## Installation and operation
 
 The installation on a server, with the HTTPS proxy, is described step by step in
-[deploy/INSTALL.md](../deploy/INSTALL.md) Section 2; users, backups, upgrades, logs, files and
-troubleshooting in [MANUAL.md](../MANUAL.md).
+[installation.md](../docs/installation.md#installing-the-server); users, backups, upgrades, logs,
+files and troubleshooting in [user-guide.md](../docs/user-guide.md).
 
 The `.deb` package ([building](../deploy/README.md#release-process)), for Debian 13 or
 newer, installs the server as the systemd service `entrylens`, running as the user `entrylens`,
